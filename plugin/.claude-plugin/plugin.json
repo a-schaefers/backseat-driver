@@ -8,7 +8,7 @@
     "url": "https://github.com/a-schaefers"
   },
   "repository": "https://github.com/a-schaefers/backseat-driver",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "keywords": ["tutor", "learning", "code-review", "mod"],
   "types": "./types/index.d.ts",
   "userConfig": {

@@ -1,6 +1,6 @@
 {
   "name": "backseat-driver-dev",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT",
   "private": true,
   "description": "Development tooling for the Backseat Driver plugin. Nothing here ships to users: the plugin is the plugin/ folder. TypeScript checks the types. The license server is license-worker/ in the adamschaefers.com repository. spago and esbuild build the PureScript kernel into plugin/core/kernel.js, and the compiler itself comes by pinned hash (scripts/toolchain.py).",
   "scripts": {
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p plugin/tsconfig.json",
     "core": "tsc -p plugin/tsconfig.core.json",
     "persona": "node --experimental-strip-types --no-warnings scripts/persona-preview.ts",
-    "licenses": "cmp LICENSE plugin/LICENSE && cmp COMMERCIAL-LICENSE.md plugin/COMMERCIAL-LICENSE.md",
+    "licenses": "cmp LICENSE plugin/LICENSE",
     "tools": "python3 scripts/test_jack.py && python3 scripts/test_workflows.py",
     "check": "npm run kernel && npm run validate && npm run licenses && npm run test && npm run typecheck && npm run core && npm run tools"
   },
