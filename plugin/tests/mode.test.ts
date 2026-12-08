@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { HELP, helpText, isModeRequest, parseRequest, transition } from '../core/mode'
 import { parseProfile, subjectKey } from '../core/profiles'
-import { LICENSE_ANSWERED, SESSION, sessionTest, stubSession, typed } from './kit'
+import { SESSION, sessionTest, stubSession, typed } from './kit'
 
 test('parseRequest: no argument means on, an unknown word means help', async () => {
   expect(parseRequest('')).toEqual({ request: 'on', rest: '' })
@@ -92,7 +92,7 @@ sessionTest('the tutor is still on after /clear', async ($, on) => {
 })
 
 sessionTest('/backseat answers before its setup has finished', async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': 'x = 1\n' }, data: LICENSE_ANSWERED })
+  const session = stubSession(on, { head: { 'stats.py': 'x = 1\n' } })
   await $.session.start(SESSION)
 
   const started = await $.command.run(typed('backseat'))
@@ -130,7 +130,7 @@ sessionTest('/backseat help and an unknown word print the commands, and change n
 })
 
 sessionTest('/backseat questions asks again, about everything in play', async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': 'x = 1\n' }, data: LICENSE_ANSWERED })
+  const session = stubSession(on, { head: { 'stats.py': 'x = 1\n' } })
   expect((await $.command.run(typed('backseat', 'questions'))).text).toBe('Backseat Driver is off. Run /backseat to start it.')
 
   await $.session.start(SESSION)

@@ -7,7 +7,7 @@ import { LEASE_BEAT_MS, NO_LEASE, parseLease } from '../core/lease'
 import type { Lease } from '../core/lease'
 import { HANDOFF_MS, parseSessions, RECHECK_MS, SELF_CHECK_MS } from '../core/sessions'
 import type { SessionBook } from '../core/sessions'
-import { DATA_HOME, LICENSE_ANSWERED, PANE, ROOT, SESSION, SESSION_ID, sessionTest, stubSession, typed } from './kit'
+import { DATA_HOME, PANE, ROOT, SESSION, SESSION_ID, sessionTest, stubSession, typed } from './kit'
 
 /**
  * A conversation that Claude Code moves into another process keeps its
@@ -44,7 +44,7 @@ async function shows($: Engine, text: string): Promise<boolean> {
 sessionTest('a conversation sent to the background keeps its tutor: the new process comes up on, drives at once, and shows the notes', QUIET, async ($, on) => {
   const session = stubSession(on, {
     head: { 'stats.py': MEAN },
-    data: { 'sessions.json': { v: 1, sessions: [parent()] }, [LEASE]: { v: 1, session: PARENT, at: 0 }, [NOTES]: KEPT, ...LICENSE_ANSWERED },
+    data: { 'sessions.json': { v: 1, sessions: [parent()] }, [LEASE]: { v: 1, session: PARENT, at: 0 }, [NOTES]: KEPT },
   })
   session.born = BORN
   await $.session.start(SESSION)
@@ -73,7 +73,7 @@ sessionTest('a conversation sent to the background keeps its tutor: the new proc
 })
 
 sessionTest('a paused tutor comes along paused', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent({ mode: 'paused' })] }, ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent({ mode: 'paused' })] } } })
   session.born = BORN
   await $.session.start(SESSION)
   await $.classic.SessionStart({ source: 'fork' })
@@ -85,7 +85,7 @@ sessionTest('a paused tutor comes along paused', QUIET, async ($, on) => {
 sessionTest('a new session starts off, and so does a conversation picked up after its session was long closed', QUIET, async ($, on) => {
   const session = stubSession(on, {
     head: { 'stats.py': MEAN },
-    data: { 'sessions.json': { v: 1, sessions: [parent({ at: 1000, leftAt: 2000 })] }, ...LICENSE_ANSWERED },
+    data: { 'sessions.json': { v: 1, sessions: [parent({ at: 1000, leftAt: 2000 })] } },
   })
   session.born = BORN
   await session.clock.advance(2000 + HANDOFF_MS + 1)
@@ -107,7 +107,7 @@ sessionTest('a new session starts off, and so does a conversation picked up afte
 })
 
 sessionTest('another conversation in the same folder does not come up on', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent()] }, ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent()] } } })
   session.born = BORN + 1
   await $.session.start(SESSION)
   await $.classic.SessionStart({ source: 'resume' })
@@ -116,7 +116,7 @@ sessionTest('another conversation in the same folder does not come up on', QUIET
 })
 
 sessionTest('the process a conversation left draws nowhere, and lays the tutor down: lease, scans and all', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: {} })
   session.born = BORN
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))
@@ -150,7 +150,7 @@ sessionTest('the process a conversation left draws nowhere, and lays the tutor d
 })
 
 sessionTest('a turn cut short is looked into at once, without waiting for the next look at itself', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: {} })
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))
   await session.clock.settle()
@@ -164,7 +164,7 @@ sessionTest('a turn cut short is looked into at once, without waiting for the ne
 })
 
 sessionTest('a session that still draws carries on, however long, and says every five minutes that the tutor is on', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: {} })
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))
   await session.clock.settle()
@@ -181,7 +181,7 @@ sessionTest('a session that still draws carries on, however long, and says every
 })
 
 sessionTest('switching off takes back what the session said, a pause is said at once, and leaving is a goodbye', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: {} })
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))
   await session.clock.settle()
@@ -206,7 +206,7 @@ sessionTest('switching off takes back what the session said, a pause is said at 
 })
 
 sessionTest('a pane that Claude Code opens without drawing it is said, once, with how to get it', QUIET, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent()] }, ...LICENSE_ANSWERED } })
+  const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { 'sessions.json': { v: 1, sessions: [parent()] } } })
   session.born = BORN
   session.paneWaits = 'the terminal is 100 columns wide, and an unasked pane needs 110'
   await $.session.start(SESSION)
@@ -225,7 +225,7 @@ sessionTest('a pane that Claude Code opens without drawing it is said, once, wit
 sessionTest('a session that took over a project shows what the pane held for the one before it', QUIET, async ($, on) => {
   const session = stubSession(on, {
     head: { 'stats.py': MEAN },
-    data: { [LEASE]: { v: 1, session: PARENT, at: 0 }, [NOTES]: KEPT, ...LICENSE_ANSWERED },
+    data: { [LEASE]: { v: 1, session: PARENT, at: 0 }, [NOTES]: KEPT },
   })
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))

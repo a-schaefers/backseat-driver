@@ -93,7 +93,6 @@ The first time you work in a language, it asks a few one-keypress questions: you
 | `/backseat working on the parser` | Tell it what you're working on |
 | `/backseat settings` | Open the Settings tab |
 | `/backseat forget` | Erase what it remembers: one project, one language, or everything |
-| `/backseat license` | Switch between personal and commercial use, or add a key |
 | `/backseat update`, `/backseat uninstall` | Fetch a newer release when it announces one, or remove the plugin |
 | `/backseat help` | Every command and key |
 

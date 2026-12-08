@@ -4,9 +4,9 @@ import type { Mode } from '../types'
 export type ModeRequest = 'on' | 'off' | 'pause' | 'resume' | 'status'
 
 /** Everything `/backseat <word>` can ask for. */
-export type Request = ModeRequest | 'explain' | 'settings' | 'questions' | 'working' | 'forget' | 'license' | 'update' | 'uninstall' | 'debug' | 'help'
+export type Request = ModeRequest | 'explain' | 'settings' | 'questions' | 'working' | 'forget' | 'update' | 'uninstall' | 'debug' | 'help'
 
-const WORDS: readonly Request[] = ['on', 'off', 'pause', 'resume', 'status', 'explain', 'settings', 'questions', 'working', 'forget', 'license', 'update', 'uninstall', 'debug', 'help']
+const WORDS: readonly Request[] = ['on', 'off', 'pause', 'resume', 'status', 'explain', 'settings', 'questions', 'working', 'forget', 'update', 'uninstall', 'debug', 'help']
 
 export type Parsed = {
   request: Request
@@ -34,7 +34,6 @@ export function isModeRequest(request: Request): request is ModeRequest {
     request !== 'questions' &&
     request !== 'working' &&
     request !== 'forget' &&
-    request !== 'license' &&
     request !== 'update' &&
     request !== 'uninstall' &&
     request !== 'debug' &&
@@ -60,7 +59,6 @@ export const HELP = [
   '  /backseat working     say what you are working on: /backseat working on the parser',
   '                        /backseat working clear lets it work that out again',
   '  /backseat forget      erase what it remembers: this project, one language, or everything',
-  '  /backseat license     personal or commercial use: /backseat license personal, commercial, <key>, clear',
   '  /backseat update      fetch the newest release',
   '  /backseat uninstall   remove the plugin, and erase what it remembers if you say so',
   '  /backseat debug       log everything the tutor does to a file: /backseat debug on, off, status, dump, clear',

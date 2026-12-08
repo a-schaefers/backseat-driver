@@ -173,22 +173,6 @@ export const armingWire: (isArmed: boolean) => (armedFor: number) => (deadlines:
 export const delayMsWire: (at: number) => (now: number) => number
 export const dueNowWire: (deadlines: DeadlineWire[]) => (now: number) => string[]
 
-// The license
-export type LicenseFactsWire = {
-  use: string
-  key: string
-  expiresAt: number
-  keySince: number
-  hasServer: boolean
-  answer: string
-  isOutgrown: boolean
-  answeredAt: number
-  triedAt: number
-  now: number
-}
-export const licenseStandingWire: (facts: LicenseFactsWire) => string
-export const licenseNextCheckWire: (facts: LicenseFactsWire) => number
-
 // Growth
 export type GrowthItemWire = { kind: string; what: string; count: number; total: number }
 export type GrowthFactsWire = {

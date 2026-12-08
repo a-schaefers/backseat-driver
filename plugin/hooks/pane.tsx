@@ -53,8 +53,6 @@ export type PaneView = {
   lessons?: LessonsView
   /** What to say about a newer release, or ''. */
   update: string
-  /** What to say about the license, or ''. Optional: most of the time there is nothing. */
-  license?: string
   /** True while the pane has the keyboard, which is when its keys work. */
   isFocused: boolean
   /** How wide the pane's body is, in columns. */
@@ -1688,7 +1686,7 @@ export function editorLight(view: Pick<PaneView, 'mode' | 'watch'>): { isOn: boo
   return editors === '' ? { isOn: false, text: NO_EDITOR } : { isOn: true, text: editors }
 }
 
-/** The lines under the tabs: what the play-by-play is doing, what keeps going wrong, the editors' light, a newer release, the license. */
+/** The lines under the tabs: what the play-by-play is doing, what keeps going wrong, the editors' light, a newer release. */
 function statusRows({ Box, Text }: Kit, view: PaneView, withStatus: boolean) {
   const light = editorLight(view)
   const state = stateMark(view)
@@ -1710,7 +1708,6 @@ function statusRows({ Box, Text }: Kit, view: PaneView, withStatus: boolean) {
       </Box>
     ),
     view.update !== '' && <Text color="yellow">{view.update}</Text>,
-    (view.license ?? '') !== '' && <Text dimColor>{view.license}</Text>,
   ]
 }
 

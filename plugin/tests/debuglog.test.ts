@@ -96,7 +96,7 @@ test('a record is one line of JSON, whatever it holds', async () => {
   expect(looped.d.includes('could not be written')).toBe(true)
 })
 
-test('a license key never reaches the log: /backseat license and the key dialog log it left out', async () => {
+test('a license key sold before never reaches the log: pasted anywhere, it is left out', async () => {
   const key = 'BSD1.eyJ2IjoxLCJpZCI6ImxpY19hYmMxMjMiLCJ0byI6IkFjbWUgTHRkIn0.c2lnbmF0dXJlLXNpZ25hdHVyZS1zaWduYXR1cmUtc2lnbmF0dXJl'
   const line = toLine(record(6, { args: `license ${key}`, mode: 'on', asked: [{ question: 'Paste your license key', answer: key }] }))
   expect(line.includes(key)).toBe(false)

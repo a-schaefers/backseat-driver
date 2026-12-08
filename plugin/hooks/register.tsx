@@ -26,7 +26,6 @@ import {
   leasePath,
   lessonsDir,
   sessionsPath,
-  licensePath,
   lockRepoPath,
   MARKER,
   MARKER_TEXT,
@@ -287,33 +286,6 @@ import type { Disk } from '../core/storage'
 import { createStore, plainStore, updateJson } from '../core/store'
 import type { Store } from '../core/store'
 import { createWatcher } from '../core/watcher'
-import {
-  checkUrl,
-  COMMERCIAL_CHOICE,
-  KEY_CHOICES,
-  KEY_HEADER,
-  KEY_QUESTION,
-  LICENSE_SERVER,
-  licenseFacts,
-  licenseLine,
-  licenseStanding,
-  licenseStatus,
-  newInstall,
-  nextLicenseCheck,
-  parseAnswer,
-  parseLicense,
-  parseSeats,
-  parseOutgrown,
-  parseLicenseRequest,
-  USE_CHOICES,
-  USE_HEADER,
-  USE_QUESTION,
-  useOfAnswer,
-  withKey,
-} from '../core/license'
-import type { LicenseRecord, LicenseRequest, Standing } from '../core/license'
-import { checkKey, cleanKey, looksLikeKey } from '../core/licensekey'
-import type { KeyCheck } from '../core/licensekey'
 import type { Watcher } from '../core/watcher'
 import { chosen, parseWorking, tidy, WORKING_HEADER, WORKING_QUESTION, workingChoices } from '../core/working'
 import {
@@ -372,7 +344,6 @@ const progressAtom = atom({ plugin: 'backseat-driver', key: 'progress' } as cons
 const NO_LESSONS: LessonsView = { paths: [], selected: null, problems: [] }
 const lessonsAtom = atom({ plugin: 'backseat-driver', key: 'lessons' } as const, NO_LESSONS)
 const updateAtom = atom({ plugin: 'backseat-driver', key: 'update' } as const, '')
-const licenseAtom = atom({ plugin: 'backseat-driver', key: 'license' } as const, '')
 const speechAtom = atom({ plugin: 'backseat-driver', key: 'speech' } as const, SILENT)
 const workingAtom = atom({ plugin: 'backseat-driver', key: 'working' } as const, NO_WORKING)
 /** Which list opened downward is open: `jump:<subject>` in the Deep review tab, `setting:<key>` in Settings, or '' while every one is folded. */
@@ -807,7 +778,6 @@ async function fullState($: EngineInterface): Promise<Record<string, unknown>> {
       progress: await read($, progressAtom),
       lessons: await read($, lessonsAtom),
       update: await read($, updateAtom),
-      license: await read($, licenseAtom),
       speech: await read($, speechAtom),
       settings: await read($, settingsAtom),
     },
@@ -1821,174 +1791,6 @@ async function marketplaceClone($: EngineInterface, name: string): Promise<strin
     return marketplaceLocation(await $.fs.read(`${config}/plugins/known_marketplaces.json`), name)
   } catch {
     return ''
-  }
-}
-
-// --- The license: personal or commercial use, and the commercial key. Nothing here ever stops the tutor.
-
-/** Random bytes for the install id: WebCrypto's where the mod's environment has it, Math.random otherwise (an id, not a secret). */
-function randomBytes(n: number): Uint8Array {
-  const bytes = new Uint8Array(n)
-  const crypto = (globalThis as { crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array } }).crypto
-  if (crypto?.getRandomValues !== undefined) return crypto.getRandomValues(bytes)
-  for (let i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256)
-
-  return bytes
-}
-
-/** `license.json` as it stands. */
-async function readLicense($: EngineInterface): Promise<LicenseRecord> {
-  await resolveHome($)
-
-  return dataRoot === '' ? parseLicense(null) : parseLicense(await storeOf($).read(licensePath(dataRoot)))
-}
-
-/** Changes `license.json`, and the pane's line with it. */
-async function changeLicense($: EngineInterface, change: (record: LicenseRecord) => LicenseRecord): Promise<LicenseRecord> {
-  await resolveHome($)
-  if (dataRoot === '') return change(parseLicense(null))
-  const record = await updateJson(storeOf($), licensePath(dataRoot), parseLicense, change)
-  trace($, 'state', 'license', () => ({ use: record.use, hasKey: record.key !== '', answer: record.answer }))
-
-  return record
-}
-
-/** Whether a server may be asked about a key: there is one, and Claude Code's own switch for inessential traffic is not on. */
-async function hasLicenseServer($: EngineInterface): Promise<boolean> {
-  return LICENSE_SERVER !== '' && (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) === undefined
-}
-
-/** Where the person stands, worked out from the record and the key. */
-async function standingOf($: EngineInterface, record: LicenseRecord): Promise<{ standing: Standing; check: KeyCheck | null }> {
-  const check = record.key === '' ? null : await checkKey(record.key)
-  const facts = licenseFacts(record, check, await $.clock.now(), await hasLicenseServer($))
-
-  return { standing: licenseStanding(facts), check }
-}
-
-/** Puts the license's line under the pane's status line, or takes it away. */
-async function showLicense($: EngineInterface, given?: LicenseRecord): Promise<void> {
-  try {
-    const record = given ?? (await readLicense($))
-    const { standing, check } = await standingOf($, record)
-    await update($, licenseAtom, () => licenseLine(standing, check, record))
-  } catch (error) {
-    fail($, 'could not show the license', error)
-  }
-}
-
-/** At a fresh switch-on: the question, once ever, then a look at the key when one is due. */
-async function startLicense($: EngineInterface): Promise<void> {
-  let record = await readLicense($)
-  if (!record.isAsked) record = await askLicense($)
-  await showLicense($, record)
-  void checkLicense($, record)
-}
-
-/**
- * Personal or commercial, and for commercial the key. Dismissing either
- * question is an answer too: nothing is chosen, and nothing is asked again
- * unprompted. `/backseat license` changes it at any time.
- */
-async function askLicense($: EngineInterface): Promise<LicenseRecord> {
-  let answer: string
-  try {
-    answer = await askPerson($, USE_QUESTION, { options: [...USE_CHOICES], header: USE_HEADER })
-  } catch {
-    return await changeLicense($, record => ({ ...record, isAsked: true }))
-  }
-  const use = useOfAnswer(answer)
-  // A key typed straight into the first question is taken as commercial use with that key.
-  if (use === null && looksLikeKey(answer)) return await addKey($, answer)
-  const chosen = await changeLicense($, record => ({ ...record, isAsked: true, use: use ?? record.use }))
-  if (answer !== COMMERCIAL_CHOICE || chosen.key !== '') return chosen
-  try {
-    const key = await askPerson($, KEY_QUESTION, { options: [...KEY_CHOICES], header: KEY_HEADER })
-    if (looksLikeKey(key)) return await addKey($, key)
-  } catch {
-    // Later, then.
-  }
-
-  return chosen
-}
-
-/** Keeps a pasted key, says what was made of it, and asks the server about it when there is one. */
-async function addKey($: EngineInterface, pasted: string): Promise<LicenseRecord> {
-  const now = await $.clock.now()
-  const record = await changeLicense($, stored => withKey(stored, cleanKey(pasted), now))
-  await showLicense($, record)
-  void checkLicense($, record)
-
-  return record
-}
-
-/**
- * Asks the license server whether the key still stands, when that is due:
- * about once a week, a day after a try that got no answer. No answer is no
- * news: the key keeps counting as good, and the pane says nothing. Sent: the
- * key's id, and this install's anonymous id (random, made once) so the server
- * can count a license's installs. The pane never shows the installs; it asks
- * for more seats only when the server says the license has outgrown them.
- */
-async function checkLicense($: EngineInterface, record: LicenseRecord): Promise<void> {
-  try {
-    if (record.key === '' || !(await hasLicenseServer($))) return
-    const check = await checkKey(record.key)
-    const now = await $.clock.now()
-    const due = nextLicenseCheck(licenseFacts(record, check, now, true))
-    if (due === null || due > now || check.state === 'malformed') return
-    const tried = await changeLicense($, stored =>
-      stored.key === record.key ? { ...stored, triedAt: now, install: stored.install === '' ? newInstall(randomBytes(16)) : stored.install } : stored,
-    )
-    let answer: ReturnType<typeof parseAnswer> = null
-    let seats = 0
-    let isOutgrown = false
-    try {
-      const response = await $.http.fetch(checkUrl(LICENSE_SERVER, check.payload.id, tried.install), { headers: { accept: 'application/json' } })
-      answer = parseAnswer(response.status, response.text)
-      seats = parseSeats(response.status, response.text)
-      isOutgrown = parseOutgrown(response.status, response.text)
-      trace($, 'license', 'checked', () => ({ status: response.status, answer, isOutgrown }))
-    } catch (error) {
-      trace($, 'license', 'not reached', () => ({ error: String(error) }))
-    }
-    if (answer === null) return
-    const kept = await changeLicense($, stored => (stored.key === record.key ? { ...stored, answer, answeredAt: now, seats, isOutgrown } : stored))
-    await showLicense($, kept)
-  } catch (error) {
-    fail($, 'could not check the license key', error)
-  }
-}
-
-/** `/backseat license`: where they stand, a change of use, a key, or the key taken away. Works while the tutor is off. */
-async function licenseCommand($: EngineInterface, asked: LicenseRequest): Promise<string> {
-  try {
-    await resolveHome($)
-    if (dataRoot === '') return 'There is no home directory, so there is nowhere to keep that.'
-    let record: LicenseRecord
-    switch (asked.kind) {
-      case 'status':
-        record = await readLicense($)
-        break
-      case 'use':
-        record = await changeLicense($, stored => ({ ...stored, isAsked: true, use: asked.use }))
-        break
-      case 'clear-key':
-        record = await changeLicense($, stored => ({ ...stored, key: '', keySince: 0, answer: null, answeredAt: 0, triedAt: 0, seats: 0, isOutgrown: false }))
-        break
-      case 'key':
-        if (!looksLikeKey(asked.key)) return 'That is not a license key: one starts with BSD1. /backseat license personal, commercial or clear change the rest.'
-        record = await addKey($, asked.key)
-        break
-    }
-    await showLicense($, record)
-    const { standing, check } = await standingOf($, record)
-
-    return licenseStatus(standing, check, record)
-  } catch (error) {
-    fail($, 'could not change the license', error)
-
-    return 'Could not do that just now. Nothing was changed.'
   }
 }
 
@@ -4557,8 +4359,6 @@ async function engage(
     if (isFresh || caught?.isUpdateCheck === true) void checkForUpdate($, settings)
     // Last, so that everything already works if the questions are dismissed.
     if (isFresh && run === engagement) await ask($, settings, unasked(main))
-    // After the questions about their code: how they use the tutor, asked once ever, never in the way.
-    if (isFresh && run === engagement) await startLicense($)
   } catch (error) {
     fail($, 'could not finish starting', error)
   }
@@ -4766,7 +4566,7 @@ async function drawTutor(
 ) {
   quiet.renders += 1
   // One round for everything the pane shows, not a dozen in a row for every frame.
-  const [shownMode, tab, notes, selected, watch, review, shownProfiles, explain, working, progress, release, speech, shownSettings, licensing, backdrop, lessons, openList, spin, now, issues, selectedIssue, playOn] = await Promise.all([
+  const [shownMode, tab, notes, selected, watch, review, shownProfiles, explain, working, progress, release, speech, shownSettings, backdrop, lessons, openList, spin, now, issues, selectedIssue, playOn] = await Promise.all([
     read($, modeAtom),
     read($, tabAtom),
     read($, notesAtom),
@@ -4780,7 +4580,6 @@ async function drawTutor(
     read($, updateAtom),
     read($, speechAtom),
     read($, settingsAtom),
-    read($, licenseAtom),
     // The character's pixels are dimmed toward the terminal's background, which only the theme tells.
     settings.isAnimated ? themeBackdrop($) : ('dark' as const),
     read($, lessonsAtom),
@@ -4812,7 +4611,6 @@ async function drawTutor(
     growth: tab === 'profile' ? shownGrowth(progress, shownProfiles, lessons) : [],
     lessons,
     update: release,
-    license: licensing,
     isFocused: where.isFocused,
     columns: where.columns,
     isCompact: where.isCompact,
@@ -5104,7 +4902,6 @@ async function backseatCommand($: EngineInterface, settings: Settings, args: str
 
     return { text: asked === null ? DEBUG_USAGE : await debugCommand($, settings, asked) }
   }
-  if (request === 'license') return { text: await licenseCommand($, parseLicenseRequest(rest)) }
   if (request === 'questions') {
     if (mode === 'off') return { text: 'Backseat Driver is off. Run /backseat to start it.' }
     // Not awaited: the dialog stays open for as long as the person takes.
@@ -5216,7 +5013,7 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: 'backseat',
         description: 'Turn the Backseat Driver tutor on. /backseat help lists the rest',
-        argumentHint: '[off | pause | resume | status | explain | settings | questions | working | forget | license | update | uninstall | debug | help]',
+        argumentHint: '[off | pause | resume | status | explain | settings | questions | working | forget | update | uninstall | debug | help]',
         immediate: true,
       })
     } catch (error) {
@@ -5239,7 +5036,6 @@ export const register: Register = (on, options) => {
       await restorePane($, settings)
       journalState.workingShown = ''
       await showWorking($, await $.clock.now())
-      await showLicense($)
       // The session may go by another id now. The lease is renewed under it, and it says so under it.
       await keepLease($, settings, engagement)
       await sayOn($, settings, true)
