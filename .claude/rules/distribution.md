@@ -15,6 +15,8 @@ paths:
 
 ## License
 
+MIT since 2026-12-07 (owner: no longer sold, free for everyone; `LICENSE`, root and `plugin/`). What follows is the paid-license machinery from when commercial use needed a key. It is still in the code, pending the owner's decision on removing it, and `BUY_URL` still names the store's address, which now redirects to adamschaefers.com's contact page.
+
 - `license.json` (data folder): `use` (`personal | commercial | null`), `isAsked`, `key`, `keySince`, `answer` (`active | revoked | unknown | null`), `answeredAt`, `triedAt`, `install` (this install's anonymous id: 32 hex digits, made at the first check, kept across keys), `seats` (the license's seats from the last answer, which grow when seats are added; 0 unknown, reset with a new key), `isOutgrown` (the last answer's `outgrown`; reset with a new key). Forgetting everything removes it.
 - Asked once ever, fresh switch-on, after the language questions (`startLicense` in `engage`, `askLicense`): personal or commercial; commercial asks for the key (free text; "add it later" the option). A key typed into the first question counts as commercial. Dismissing is an answer (`isAsked`). Kit tests that count questions seed `LICENSE_ANSWERED`.
 - Not `userConfig`: it outlives reinstalls and install methods, and a change does not reload the mod. `/backseat license [personal | commercial | <key> | clear]`, works while off.
