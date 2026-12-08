@@ -116,10 +116,6 @@ export function lockRepoPath(root: string): string {
   return `${root}/locks.git`
 }
 
-/** Personal or commercial use, and the commercial key: about the person, like the profiles. */
-export function licensePath(root: string): string {
-  return `${root}/license.json`
-}
 
 /** The file in which each session that has the tutor on says so (`sessions.ts`). */
 export function sessionsPath(root: string): string {

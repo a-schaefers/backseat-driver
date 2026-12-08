@@ -28,7 +28,6 @@ The mod's decisions live in `kernel/src/Kernel/*.purs` (owner: "to detect, preve
   - `Kernel.Schedule`: arming the one timer, which deadlines are due, in first-set name order (moving one keeps its place).
 - Born in PureScript:
   - `Kernel.Growth`: growth score, level placed, what the Growth tab lists (`growth.ts`).
-  - `Kernel.License`: where the person stands with the license, when to ask the server.
   - `Kernel.Sessions`: which session a new process carries the tutor on from, how long a session's word counts, whether it can still draw (see `sessions.md`).
   - `Kernel.Ledger`: issues: same file, topic and quoted line (or within `ledgerNearLines`, 3) is on record; `mayRule`; prune to open plus `ledgerMaxClosed` (60) closed; `rankOrder` and views (see `deep-review.md`).
 - The TypeScript files of ported modules (`health.ts`, `play.ts`, `gate.ts`, `sensor.ts`, `lease.ts`, `reviewqueue.ts`, `store.ts`, `status.ts`, `scheduler.ts`) keep the types and parsing and re-export the kernel's functions from `core.ts`.

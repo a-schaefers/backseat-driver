@@ -13,8 +13,6 @@
  * ones exist that it is emptied to keep the log's size bounded.
  */
 
-import { KEY_PREFIX } from './licensekey'
-
 /** One line of the log. */
 export type DebugRecord = {
   /** When, in milliseconds since the epoch. */
@@ -93,7 +91,10 @@ export function parseSwitch(stored: unknown): boolean {
   return typeof stored === 'object' && stored !== null && (stored as Record<string, unknown>).on === true
 }
 
-/** A license key anywhere in a string: `/backseat license <key>`'s arguments, the key dialog's answer. */
+/** The prefix of the license keys sold before Backseat Driver became MIT (2026-12-07). */
+const KEY_PREFIX = 'BSD1'
+
+/** One of those keys anywhere in a string: someone may still paste one. */
 const LICENSE_KEY = new RegExp(`${KEY_PREFIX}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`, 'g')
 
 /** What a record says in place of a license key: a log gets pasted into issues, and a key is the license. */
