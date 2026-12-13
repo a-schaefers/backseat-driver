@@ -5,8 +5,7 @@
 -- | Only plain data crosses: records, numbers, strings and booleans in, the
 -- | same out. The types that carry the rules stay inside.
 module Kernel.Main
-  ( module Kernel.Growth
-  , module Kernel.Health
+  ( module Kernel.Health
   , module Kernel.Ledger
   , module Kernel.Pace
   , module Kernel.Play
@@ -36,14 +35,13 @@ module Kernel.Main
   , sessionsCheckEveryMs
   ) where
 
-import Kernel.Growth (growthWire)
 import Kernel.Health (mayAskWire, outcomeOfErrorWire, outcomeOfWire, retryDelayMsWire, stepWire, troubleOfWire)
 import Kernel.Lease (Lease)
 import Kernel.Ledger (ledgerAskedWire, ledgerCoveredWire, ledgerFoundWire, ledgerMaxClosed, ledgerNearLines, ledgerNormalWire, ledgerPersonWire, ledgerRuledWire, ledgerViewsWire)
 import Kernel.Lease as Lease
 import Kernel.Pace (backoffMs, gapFactor, isHeldAt, slowedGapMs)
 import Kernel.Play (isLookDueWire, playOfWire, wakeAtWire)
-import Kernel.Queue (currentQueueWire, failedTextWire, heldTextWire, isSpentWire, maxAttempts, maxWaitMs, maxWaiting, nextToAssessWire, nextToReviewWire, planHeld, retryBaseMs, retryMs, reviewedWire, settledInWire, verdictMs, watchdogLimitMs, watchdogMs, withAttemptWire, withCommitWire, withoutCommitWire)
+import Kernel.Queue (currentQueueWire, failedTextWire, heldTextWire, isSpentWire, maxAttempts, maxWaitMs, maxWaiting, nextToReviewWire, planHeld, retryBaseMs, retryMs, reviewedWire, settledInWire, verdictMs, watchdogLimitMs, watchdogMs, withAttemptWire, withCommitWire, withoutCommitWire)
 import Kernel.Store (afterReadWire, afterWriteWire, keepsBackupWire, readRetryMs, readTries, stepOfWire, writeTries)
 import Kernel.Status (healthLineWire, playLineWire, slowScanMs, watchStateWire)
 import Kernel.Schedule (armingWire, delayMsWire, dueNowWire)

@@ -37,15 +37,15 @@ History (the flaky-test hunt, timings under load): `.claude/history.md`, "Tests"
 
 ### Model, failures, jobs
 
-- Failures: `session.failing.push('overloaded')` fails the next model request, whichever job; `'look:overloaded'`, `'explain:…'`, `'progress:…'` name the job. Words: Claude Code's API errors, or `offline`, `timeout`, `empty`. Explain asks 2.5 s after a save, before the look: name the job or set `explain: 'off'`.
+- Failures: `session.failing.push('overloaded')` fails the next model request, whichever job; `'look:overloaded'` or `'explain:…'` names the job. Words: Claude Code's API errors, or `offline`, `timeout`, `empty`. Explain asks 2.5 s after a save, before the look: name the job or set `explain: 'off'`.
 - `$.classic.StopFailure({ error })` is a turn that died; `$.turn.complete(session.turnEnded())` a conversation turn that answered; `$.session.measure({ context, rateLimits, changed: ['rateLimits'] })` the plan's limits arriving (set `session.limits` too: the tutor reads them again before a look). `session.scans` counts `git status` calls.
-- A slow model: `session.stall('explain' | 'look' | 'progress')` holds that job's requests open until `session.release()`. Requests are recorded when asked, not answered.
+- A slow model: `session.stall('explain' | 'look')` holds that job's requests open until `session.release()`. Requests are recorded when asked, not answered.
 - Explain: `session.lookups`, answered with `session.explain(reply, 'text the prompt contains')`; order not guaranteed; unanswered, a file maps to no symbols. `session.editor(file, line, …, extra)` writes `editors/<extra.editor ?? 'test'>-1.json`, beating for the whole test unless `extra.at` is given (an `at` of 0 does not parse: advance first). Journal tests set `explain: 'off'` (a live editor starts the 100 ms poll and slows minute-scale tests).
-- Progress: `session.assess(reply)`, `session.assessments`. Updates: `session.ran` (claude and network git commands in order). A clone's top is the plugin folder's parent; an installed copy's `installPath` is `/`.
+- Updates: `session.ran` (claude and network git commands in order). A clone's top is the plugin folder's parent; an installed copy's `installPath` is `/`.
 - Deep reviews: `session.spawned`, `$.turn.complete(session.finish(n, answer, reason))`, `$.classic.StopFailure({ error, agent_id: session.agentId(n) })` for why a reviewer died, `session.lostAgents.push(id)` for one Claude Code no longer lists (watchdog), `data: { 'projects/<id>/queue.json': … }` for commits left waiting. A reload cannot be staged, so `adoptReview` is checked live only.
 - `$.agent.spawn` stub gets `subagent_type`, must return `{ model }`, and the returned `agentId` is dropped (the plugin sees `{ model: 'inherit' }`): `register.tsx` falls back to `$.agent.list()` by type (also needed when another mod answers the spawn); the kit stubs `agent.list`, filling every field the newest `AgentInfo` requires (2.1.326 added eight).
 - The kit's default project is seeded `isSurveyed` and `isAudited`, so no test spawns an audit unasked; an audit test seeds `project.json` with `isAudited: false` (`issues.test.ts`). The kit's `git show <hash>` gives a `diff --git` header per changed file, which is how a review finds its files' issues.
-- Lessons: `pluginFiles` keys under `/lessons/` (`'/lessons/x.md': text`) are read and listed (a `$.fs.list` of a folder ending like a key's folder lists them). `session.data('lessons/<language>/<id>.json')` is a record.
+- `pluginFiles` keys (`'/personas/voice/x.md': text`) are read and listed (a `$.fs.list` of a folder ending like a key's folder lists them).
 - inotifywait: `hasInotify: true` makes `$.process.spawn` of it succeed (anything else refused, as when not on PATH); `ignored` lists git-ignored folders. `session.watchers`: each child's `argv`, `report(...absolutePaths)`, `end(complaint)`, `isStopped`. `session.spawnedProcesses`: every command tried. A child the tutor stops ends at its next output (in Claude Code at once). A reported change needs `await session.clock.settle()` and `advance(1)` before its scan ran.
 
 ### UI in the kit
@@ -62,7 +62,7 @@ History (the flaky-test hunt, timings under load): `.claude/history.md`, "Tests"
 
 - Debug log: seed `data: { 'debug.json': { on: true } }` (and the marker), or run `/backseat debug on`. `session.debugLog()` returns every record across chunks. Records are written `FLUSH_MS` after they are noted: `await session.clock.advance(FLUSH_MS)` before reading. The kit stubs `session.id` (`SESSION_ID`), `session.version`, `session.end`.
 - Engines with ports are tested without the kit: `explain.test.ts`'s `world()`, whose model is answered by hand with `w.answer(request, reply)` (how a test changes a file mid-call); `w.state.wakeAt` is what the engine last asked for, `w.explainer.wake()` the deadline firing. Pure modules are tested with plain `test`.
-- Property tests (`kernel.test.ts`, also `growth.test.ts`, `sessions.test.ts`, `findings.test.ts`): a rule over seeded random histories (`seeded(seed)`); a failure names its seed and turn. They run against the committed bundle, which is what users get.
+- Property tests (`kernel.test.ts`, also `sessions.test.ts`, `findings.test.ts`): a rule over seeded random histories (`seeded(seed)`); a failure names its seed and turn. They run against the committed bundle, which is what users get.
 - Observations are keyed by full hash: the kit's short hashes are all `0000000`.
 - `scripts/test_jack.py` (`npm run tools`, in `npm run check`): the jack tool on fixtures with no session running. The test that replays terminal output needs tmux and is skipped without it.
 

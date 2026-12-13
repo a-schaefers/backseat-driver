@@ -4,7 +4,6 @@ import type { Health, HealthEvent, ModelResult, Outcome, Pressure, Trouble } fro
 import * as K from './kernel.js'
 import type { HealthWire, LedgerWire, PlayFactsWire, WaitingWire } from './kernel.js'
 import type { Actor, Candidate, Coverage, IssueOrigin, Ledger, LedgerViews, PersonAction, Ruling } from './findings'
-import type { Growth, GrowthFacts } from './growth'
 import type { Lease } from './lease'
 import type { Play, PlayFacts, Why } from './play'
 import type { ReviewQueue, Waiting, Wanted } from './reviewqueue'
@@ -406,7 +405,7 @@ export function withoutCommit(queue: ReviewQueue, hash: string): ReviewQueue {
   return queueFromWire(K.withoutCommitWire(commitsToWire(queue))(hash))
 }
 
-/** The commit's review is done, or given up on: what is left is the look at the person's progress. */
+/** The commit's review is done, or given up on: it needs nothing more. */
 export function reviewed(queue: ReviewQueue, hash: string): ReviewQueue {
   return queueFromWire(K.reviewedWire(commitsToWire(queue))(hash))
 }
@@ -433,11 +432,6 @@ function nextFromWire(next: K.NextWire): Waiting | null {
 /** The oldest commit that still needs its review. */
 export function nextToReview(queue: ReviewQueue, wanted: Wanted): Waiting | null {
   return nextFromWire(K.nextToReviewWire(commitsToWire(queue))(wanted))
-}
-
-/** The oldest commit whose review is done with and which still needs the look at the person's progress. */
-export function nextToAssess(queue: ReviewQueue, wanted: Wanted): Waiting | null {
-  return nextFromWire(K.nextToAssessWire(commitsToWire(queue))(wanted))
 }
 
 /** The commits that need nothing more under these settings, to be taken out. */
@@ -589,36 +583,6 @@ export function delayMs(at: number, now: number): number {
 /** The names of the deadlines due at `now`, the earliest first, in the order given among those due together. */
 export function dueNow(deadlines: { name: string; at: number }[], now: number): string[] {
   return K.dueNowWire(deadlines)(now)
-}
-
-// --- Growth (Kernel.Growth)
-
-const RANKS = ['beginner', 'junior', 'mid', 'senior'] as const
-
-/** The growth score of one language, and what to show with it. */
-export function growthOfFacts(facts: GrowthFacts): Growth {
-  const wire = K.growthWire({
-    seen: facts.seen.map(seen => ({ commit: seen.commit, skill: seen.skill, rank: RANKS.indexOf(seen.level), isShown: seen.isShown, weight: seen.weight })),
-    lessons: facts.lessons.map(({ level, ...lesson }) => ({ ...lesson, rank: RANKS.indexOf(level) })),
-    topics: facts.topics,
-    linesRead: facts.linesRead,
-  })
-
-  return {
-    level: RANKS[wire.rank] ?? null,
-    score: wire.score,
-    toNext: wire.toNext,
-    shown: wire.shown,
-    missed: wire.missed,
-    lessonSteps: wire.lessonSteps,
-    habitsImproved: wire.habitsImproved,
-    stillComing: wire.stillComing,
-    workOn: wire.workOn,
-    neededHelp: wire.neededHelp,
-    improved: wire.improved,
-    toRaise: wire.toRaise,
-    encouragement: wire.encouragement[0] ?? null,
-  }
 }
 
 // --- The ledger of issues (Kernel.Ledger)

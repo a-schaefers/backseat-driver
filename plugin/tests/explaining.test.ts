@@ -134,9 +134,9 @@ test('the outline gives each symbol one line, however long its summary', async (
 
 test('the tabs keep to one line: full names when they fit, short ones when they do not', async () => {
   const seen: Review = { state: 'none', subject: '', text: '', isUnseen: false, decisions: [], insights: [] }
-  expect(tabRow({ columns: 90, review: seen })).toEqual({ labels: ['Play-by-play', 'Deep review', 'Explain', 'Growth', 'Lessons', 'Settings'], gap: 3 })
-  expect(tabRow({ columns: 84, review: seen }).gap).toBe(3)
-  expect(tabRow({ columns: 83, review: seen })).toEqual({ labels: ['Play', 'Review', 'Explain', 'Growth', 'Lessons', 'Settings'], gap: 2 })
+  expect(tabRow({ columns: 90, review: seen })).toEqual({ labels: ['Play-by-play', 'Deep review', 'Explain', 'Profile', 'Settings'], gap: 3 })
+  expect(tabRow({ columns: 72, review: seen }).gap).toBe(3)
+  expect(tabRow({ columns: 71, review: seen })).toEqual({ labels: ['Play', 'Review', 'Explain', 'Profile', 'Settings'], gap: 2 })
   expect(tabRow({ columns: 60, review: { ...seen, isUnseen: true, decisions: [], insights: [] } }).labels[1]).toBe('Review (new)')
   expect(tabRow({ columns: 90, review: { ...seen, isUnseen: true, decisions: [], insights: [] } }).labels[1]).toBe('Deep review (new)')
 })
@@ -411,7 +411,7 @@ sessionTest('after a reload the Explain tab is still on the spot it was showing'
   await ui.unmount()
 })
 
-sessionTest('a saved file is mapped the moment it has stayed unchanged long enough, whenever the next scan is', { options: { play_by_play: 'on request', animated_persona: false, progress_report: false } }, async ($, on) => {
+sessionTest('a saved file is mapped the moment it has stayed unchanged long enough, whenever the next scan is', { options: { play_by_play: 'on request', animated_persona: false } }, async ($, on) => {
   const session = stubSession(on, { head: { 'stats.py': STATS } })
   answers(session)
   await $.session.start(SESSION)
@@ -429,7 +429,7 @@ sessionTest('a saved file is mapped the moment it has stayed unchanged long enou
   expect(mapped()).toBe(before + 1)
 })
 
-sessionTest('the lookup tool gives up waiting after six seconds and says more is coming', { options: { play_by_play: 'on request', animated_persona: false, progress_report: false } }, async ($, on) => {
+sessionTest('the lookup tool gives up waiting after six seconds and says more is coming', { options: { play_by_play: 'on request', animated_persona: false } }, async ($, on) => {
   const session = stubSession(on, { head: { 'stats.py': STATS } })
   // No answer is ready for the model: its lookups stay open.
   session.stall('explain')

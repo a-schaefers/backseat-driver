@@ -44,9 +44,9 @@ instruction) with this brief, and read its report:
 ```text
 You are the ui-truth pass for Backseat Driver, a Claude Code mod whose pane is
 described in /home/grok/repos/backseat-driver/.claude/rules/: pane.md ("Pane",
-"Pane placement"), sessions.md ("Several sessions"), explain.md, growth.md
-("Growth", "Lessons") and deep-review.md. Read those first: they say what each
-tab is supposed to show.
+"Pane placement"), sessions.md ("Several sessions"), explain.md, play-by-play.md
+("Profiles") and deep-review.md. Read those first: they say what each tab is
+supposed to show.
 
 Run `cd /home/grok/repos/backseat-driver && python3 scripts/jack.py bundle`
 (add a session id to look at one). For each session in the output, read it as
@@ -82,7 +82,7 @@ check's own mistake is fixed in the check, never silenced.
 - `bundle` gives the whole page for each session with the tutor on: the exact
   screen (tmux or a background session; a plain terminal cannot be seen), the
   pieces the tutor last drew, every pane atom tab by tab, the project folder
-  (notes, reviews, queue, journal, lease), the person's record (progress,
+  (notes, reviews, queue, journal, lease), the person's record (their
   profiles), the editors' files, `sessions.json`, what the person was told
   lately, and the checks.
 - Only the open tab is on the screen. The other tabs are judged from the

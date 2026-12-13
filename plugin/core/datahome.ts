@@ -4,7 +4,6 @@ import { shortHash } from './hash'
  * Where the tutor keeps what it knows: one folder, outside every project.
  *
  *   profiles/<language>.json   answers, hushes, lesson memory
- *   progress/<language>.json   evidence, level, report
  *   projects/<name>-<hash>/    one project's journal and cache
  *   editors/<editor>-<pid>.json one per running editor: where its caret is (editors.ts)
  *   debug.json, debug/         the debug log's switch, and the log (debuglog.ts)
@@ -63,18 +62,14 @@ export function profilePath(root: string, subject: string): string {
   return `${root}/profiles/${safeName(subject)}.json`
 }
 
-export function progressPath(root: string, language: string): string {
-  return `${root}/progress/${safeName(language)}.json`
-}
-
-/** Where they are in each lesson of one language: a folder, so that forgetting the language takes it whole. */
-export function lessonsDir(root: string, language: string): string {
-  return `${root}/lessons/${safeName(language)}`
-}
-
-/** Where they are in one lesson. */
-export function lessonPath(root: string, language: string, id: string): string {
-  return `${lessonsDir(root, language)}/${safeName(id)}.json`
+/**
+ * What versions before 2026-12-13 kept about a language beside its profile:
+ * a level judged from their commits (`progress/`) and where they were in each
+ * lesson (`lessons/`). Nothing reads them now; forgetting the language
+ * deletes them with its profile.
+ */
+export function legacyLanguagePaths(root: string, language: string): string[] {
+  return [`${root}/progress/${safeName(language)}.json`, `${root}/lessons/${safeName(language)}`]
 }
 
 /** A project is its repository's root folder: its name for a person to read, and a hash of the path to tell two apart. */
@@ -93,17 +88,12 @@ export function leasePath(root: string, repoRoot: string): string {
 
 /** The folders that hold what is on record about the person, which every session reads and any may change. */
 export function sharedFolders(root: string): string[] {
-  return [`${root}/profiles`, `${root}/progress`]
+  return [`${root}/profiles`]
 }
 
 /** The file that holds a project's journal: what the person has been doing in its code. */
 export function journalPath(root: string, repoRoot: string): string {
   return `${projectDir(root, repoRoot)}/journal.json`
-}
-
-/** The files the watcher saw change since the last commit: work watched arrive counts in full toward progress. */
-export function watchedPath(root: string, repoRoot: string): string {
-  return `${projectDir(root, repoRoot)}/watched.json`
 }
 
 /** The folder in which each running editor keeps one file to say where its caret is. Every tutor reads them all and keeps what is about its own repository. */

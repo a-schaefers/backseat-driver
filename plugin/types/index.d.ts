@@ -2,7 +2,7 @@
 export type Mode = 'off' | 'on' | 'paused'
 
 /** The pane's tabs. `play` is the play-by-play and the default view. */
-export type Tab = 'play' | 'review' | 'explain' | 'profile' | 'lessons' | 'settings'
+export type Tab = 'play' | 'review' | 'explain' | 'profile' | 'settings'
 
 /** One of the plugin's own `/config` rows, as the Settings tab shows it. */
 export type SettingRow = {
@@ -229,103 +229,6 @@ export type Working = {
   share: string
 }
 
-/** How far along someone is in a language, as the tutor has seen it in their own work. */
-export type Level = 'beginner' | 'junior' | 'mid' | 'senior'
-
-/** One thing the tutor saw in a commit of theirs: a skill shown, or one missed. */
-export type Observation = {
-  /** The commit's full hash. Two commits can share a short one. */
-  commit: string
-  /** The project it was seen in. */
-  project: string
-  at: number
-  /** A short slug for the skill, such as `error-handling`. */
-  skill: string
-  verdict: 'shown' | 'missed'
-  /** The level this skill belongs to. */
-  level: Level
-  /** 1 for work the tutor watched arrive, 0.5 for other commits of theirs. */
-  weight: number
-  note: string
-}
-
-export type LevelChange = {
-  at: number
-  from: Level | null
-  to: Level
-  reason: string
-  /** How many observations there were when it changed: what came after is new evidence. */
-  observationCount: number
-}
-
-/** What the Progress tab says about one language, as last written. */
-export type Report = {
-  why: string
-  next: string
-  working: string[]
-  encouragement: string
-  at: number
-}
-
-/** Everything the tutor has seen of someone's own work in one language, across projects. */
-export type ProgressRecord = {
-  v: 1
-  language: string
-  /** Null until there is enough to go on. */
-  level: Level | null
-  /** True until the level rests on enough work to be more than a first impression. */
-  isProvisional: boolean
-  observations: Observation[]
-  history: LevelChange[]
-  report: Report | null
-  /** Full hashes of the commits already assessed, so that none counts twice, in any project. */
-  assessed: string[]
-  /** The person's own added lines the assessments have read, in all. A level needs enough of them (owner, 2026-10-05: eight lines are no basis for one). */
-  linesRead: number
-  /** When a provisional level was last withdrawn as the record was read, in clock milliseconds, or 0: a report older than that was the placement's. */
-  withdrawnAt: number
-  /** True once `linesRead` counts non-blank lines only, as every assessment does: an older recount counted blank ones too (the seventeenth ui-truth pass, 2026-10-07). */
-  isLinesNonBlank?: boolean
-}
-
-/** One step of a lesson as the Lessons tab shows it. `checked` is done with the tutor watching, `done` marked done by them. */
-export type LessonStepView = { title: string; state: 'checked' | 'done' | 'started' | ''; helped: number }
-
-/** One learning path, and where they are in it. */
-export type LessonView = {
-  id: string
-  title: string
-  language: string
-  level: Level
-  summary: string
-  skills: string[]
-  steps: LessonStepView[]
-  /** The step to do next, 0-based, or -1 once every step is done. */
-  next: number
-}
-
-/** The Lessons tab's view: the paths found, in the order shown, and the one opened. */
-export type LessonsView = {
-  paths: LessonView[]
-  /** The path opened in the tab, or null for the list. */
-  selected: string | null
-  /** Files in the lessons folder that are not a path, and why. */
-  problems: string[]
-}
-
-/** The Progress tab's view: the records of the languages in play, and whose commits count. */
-export type ProgressView = {
-  /** Off when the setting is off. */
-  isOn: boolean
-  /** The email addresses whose commits count. Empty when git has none. */
-  identity: string[]
-  records: ProgressRecord[]
-  /** What is being assessed right now, in a few words, or ''. */
-  busy: string
-  /** Why the last commit did not count, or ''. */
-  skipped: string
-}
-
 /** The project's ledger of issues (`findings.json`, plugin/core/findings.ts). */
 export type Severity = 'critical' | 'high' | 'medium' | 'low'
 export type Category = 'security' | 'bug' | 'edge-case' | 'logic' | 'robustness' | 'quality'
@@ -390,8 +293,6 @@ declare module 'claude-code' {
     'mcp__backseat-driver__working': { on: string }
     'mcp__backseat-driver__issue': { id?: number; status?: 'open' | 'partly' | 'resolved'; severity?: 'critical' | 'high' | 'medium' | 'low' | ''; note?: string }
     'mcp__backseat-driver__activity': Record<never, never>
-    'mcp__backseat-driver__progress': { language: string }
-    'mcp__backseat-driver__lesson': { path?: string; step?: number; outcome?: 'done' | 'help' }
   }
 
   interface PluginState {
@@ -416,9 +317,6 @@ declare module 'claude-code' {
       profiles: Profiles
       /** What the Explain tab shows about the spot in focus. */
       explain: ExplainView
-      progress: ProgressView
-      /** The Lessons tab: the learning paths found, and where they are in each. */
-      lessons: LessonsView
       /** What the pane says about a newer release, or ''. */
       update: string
       /** What the pane says about the license, or '': usually nothing. */
@@ -429,7 +327,7 @@ declare module 'claude-code' {
       working: Working
       /** Which list opened downward is open: `jump:<subject>` or `setting:<key>`, or '' while every one is folded. */
       openList: string
-      /** The spinner's tick behind a tab at work: a review running, a lookup, a look at the progress. */
+      /** The spinner's tick behind a tab at work: a review running, a lookup. */
       spin: number
       /** True while the pane is put away as a strip above the prompt: the tutor on, its pane closed. */
       minimized: boolean

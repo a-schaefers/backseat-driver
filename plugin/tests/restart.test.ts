@@ -1,13 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { addedLines, unquoted } from '../core/authorship'
 import { projectId } from '../core/datahome'
 import { parseStatus } from '../core/git'
 import { sourcePrint } from '../core/knowledge'
 import { applyReply, keepNotes, parseKeptNotes, stillOpen } from '../core/notes'
 import { emptyProfile, parseProfile, withFlagged, withHush } from '../core/profiles'
-import { emptyRecord, withAssessment } from '../core/progress'
-import type { Assessment } from '../core/progress'
 import { parseReviews } from '../core/project'
 import type { Note } from '../types'
 import { COMPOSE, DATA_HOME, PANE, ROOT, SESSION, sessionTest, stubSession, typed } from './kit'
@@ -101,42 +98,9 @@ test('a full lesson memory still learns a new topic', () => {
   expect(profile.topics['new-topic']?.flagged).toBe(3)
 })
 
-test('the level still moves once the record holds as many observations as it keeps', () => {
-  const at = (level: 'junior' | 'mid' | 'senior', verdict: 'shown' | 'missed'): Assessment => ({
-    observations: Array.from({ length: 6 }, (_, index) => ({ commit: '', skill: `skill-${index}`, verdict, level, note: '' })),
-    level,
-    why: 'Because.',
-    next: '',
-    working: [],
-    encouragement: '',
-  })
-  let record = emptyRecord('python')
-  let hash = 0
-  const assess = (assessment: Assessment): void => {
-    hash += 1
-    const commit = { hash: `${hash}`.padStart(40, '0'), short: `${hash}`, weight: 1, lines: 10 }
-    record = withAssessment(record, assessment, [commit], 'stats', hash).record
-  }
-  for (let index = 0; index < 60; index += 1) assess(at('junior', 'shown'))
-  expect(record.level).toBe('junior')
-  expect(record.observations.length).toBe(300)
-  for (let index = 0; index < 3; index += 1) assess(at('mid', 'shown'))
-  expect(record.level).toBe('mid')
-  for (let index = 0; index < 3; index += 1) assess(at('senior', 'shown'))
-  expect(record.level).toBe('senior')
-})
-
 test('a rename in the work tree does not swallow the entry after it', () => {
   // `git add -N` and a rename: the original path follows, as with a rename in the index.
   expect(parseStatus(' R new.py\0README.md\0 M stats.py\0').map(entry => entry.path)).toEqual(['new.py', 'stats.py'])
-})
-
-test('a path git quotes is read as the file it names, and an added line starting ++ is a line', () => {
-  expect(unquoted('"b/caf\\303\\251.py"')).toBe('b/café.py')
-  expect(unquoted('"b/say \\"hi\\".py"')).toBe('b/say "hi".py')
-  expect(unquoted('b/plain.py')).toBe('b/plain.py')
-  const files = addedLines(['diff --git a/caf.py b/caf.py', '--- /dev/null', '+++ "b/caf\\303\\251.py"', '@@ -0,0 +1,2 @@', '+x = 1', '+++ y'].join('\n'))
-  expect(files).toEqual([{ path: 'café.py', language: 'python', lines: ['x = 1', '++ y'] }])
 })
 
 test('a review on record keeps what the tab showed beside it', () => {

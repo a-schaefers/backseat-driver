@@ -22,12 +22,11 @@ The mod's decisions live in `kernel/src/Kernel/*.purs` (owner: "to detect, preve
   - `Kernel.Pace`: backoff after failed looks, the gap near the plan limit.
   - `Kernel.Sensor`: how often to scan, and to check the spot in focus.
   - `Kernel.Lease`: who may take a project's lease, when to look at it again.
-  - `Kernel.Queue`: waiting commits: at most three, each once, one stage at a time (`ToReview | ToAssess`), tries and spacing, the tab's text.
+  - `Kernel.Queue`: waiting commits: at most three, each once, one stage at a time (`ToReview | Reviewed`; a reviewed commit is settled and taken out. `ToAssess`, the look at progress, went with Growth on 2026-12-13), tries and spacing, the tab's text.
   - `Kernel.Store`: the store's retry policy (`afterRead`, `changeStep`, `keepsBackup`, `afterWrite`; `store.ts` keeps the I/O).
   - `Kernel.Status`: the status line, the row under it, the pose's state (`playFromWire`: unknown state `Starting`, unknown reason a failed look).
   - `Kernel.Schedule`: arming the one timer, which deadlines are due, in first-set name order (moving one keeps its place).
 - Born in PureScript:
-  - `Kernel.Growth`: growth score, level placed, what the Growth tab lists (`growth.ts`).
   - `Kernel.Sessions`: which session a new process carries the tutor on from, how long a session's word counts, whether it can still draw (see `sessions.md`).
   - `Kernel.Ledger`: issues: same file, topic and quoted line (or within `ledgerNearLines`, 3) is on record; `mayRule`; prune to open plus `ledgerMaxClosed` (60) closed; `rankOrder` and views (see `deep-review.md`).
 - The TypeScript files of ported modules (`health.ts`, `play.ts`, `gate.ts`, `sensor.ts`, `lease.ts`, `reviewqueue.ts`, `store.ts`, `status.ts`, `scheduler.ts`) keep the types and parsing and re-export the kernel's functions from `core.ts`.

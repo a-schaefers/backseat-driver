@@ -10,7 +10,6 @@ export {
   MAX_ATTEMPTS,
   MAX_WAIT_MS,
   MAX_WAITING,
-  nextToAssess,
   nextToReview,
   PLAN_HELD,
   RETRY_MS,
@@ -26,10 +25,10 @@ export {
 } from './core'
 
 /**
- * The commits that are waiting for their deep review, or for the look at the
- * person's progress that follows it.
+ * The commits that are waiting for their deep review.
  *
- * A commit goes in the moment it is seen and comes out when both are done.
+ * A commit goes in the moment it is seen and comes out once its review is
+ * done or given up on.
  * It is kept in the project's folder, so that a commit made while Claude was
  * not answering, while the plan was at its limit, or just before the session
  * was closed is still reviewed: when things are back, or the next time the
@@ -43,7 +42,7 @@ export type Waiting = {
   title: string
   /** When the commit was seen, in clock milliseconds. */
   at: number
-  /** True once its deep review is done, or given up on. The look at the person's progress is what is left. */
+  /** True once its deep review is done, or given up on: it needs nothing more and is taken out. */
   isReviewed: boolean
   /** Tries that got no answer, at the stage it is at now. */
   attempts: number
@@ -78,8 +77,6 @@ export function parseQueue(stored: unknown): ReviewQueue {
 export type Wanted = {
   /** Whether commits are reviewed as they are made. */
   wantsReview: boolean
-  /** Whether the person's progress is kept. */
-  wantsAssessment: boolean
 }
 
 /** A commit as the pane names it: "commit a1b2c3d: Fix the parser". */

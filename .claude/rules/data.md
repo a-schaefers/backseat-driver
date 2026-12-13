@@ -28,9 +28,8 @@ paths:
 ```text
 .backseat-driver              marker; required before any delete
 profiles/<language>.json      answers, hushes, lesson memory
-progress/<language>.json      evidence, level, report
-lessons/<language>/<id>.json  where they are in one learning path
-projects/<name>-<hash>/       journal.json, project.json, reviews.json, notes.json, queue.json, lease.json, watched.json, findings.json, files/
+progress/, lessons/           left from Growth and Lessons (before 2026-12-13): never read; forgetting the language or everything erases them
+projects/<name>-<hash>/       journal.json, project.json, reviews.json, notes.json, queue.json, lease.json, findings.json, files/ (a watched.json left from before 2026-12-13 goes with the project)
 editors/<editor>-<pid>.json   one per running editor (see "Editor protocol")
 view.json                     written by the tutor
 update.json                   last release check
@@ -39,7 +38,7 @@ sessions.json                 the sessions the tutor is on in (see "Handoff")
 debug.json                    the debug log's switch: {"on": true}
 debug/<session>/              one session's debug log (see "Debug log")
 locks.git/                    bare git repository; its refs are the locks on the files above
-<file>.bak, <file>.broken     beside a profile or progress file: as it was before the last change; a copy that would not parse
+<file>.bak, <file>.broken     beside a profile: as it was before the last change; a copy that would not parse
 ```
 
 - Not `$.store` (4 MiB cap, per install, expires; editors need a path); `moveOutOfStore` migrates old `subject/<x>` keys at switch-on, a file wins. Not SQLite (unloadable; `sqlite3` often missing).
@@ -47,7 +46,7 @@ locks.git/                    bare git repository; its refs are the locks on the
 - Several sessions ("a seatbelt and suspenders"): `$.fs.write` empties then fills (not atomic), so readers can see it empty and two read-change-write cycles can undo each other. `store.ts` (decisions in `Kernel.Store`: `afterRead`, `changeStep`, `keepsBackup`, `afterWrite`):
   - Read: empty or unparseable is retried after `READ_RETRY_MS` (25 ms), `READ_TRIES` (3). Still broken: copied to `<file>.broken`, `<file>.bak` used if present. Never taken for "nothing there" (that reset a profile on the next write).
   - Change: `store.update(path, apply)`, typed `updateJson(store, path, parse, apply, { keepBackup })`. One change at a time per file per session (queue), under a cross-session lock, then read back; if it differs another session wrote, and the change is redone on top, up to `WRITE_TRIES` (4). `apply` may run more than once: pure. No write when nothing changed.
-  - `keepBackup` writes the old file to `<file>.bak` first: profiles and progress, which nothing can rebuild.
+  - `keepBackup` writes the old file to `<file>.bak` first: profiles, which nothing can rebuild.
   - Without the lock (held 2 s, or git unusable) the change still happens, with one extra check that the file did not change between read and write.
 - The lock (`locks.ts`): `$.fs` has no create-if-absent, git does. Ref `refs/locks/<hash of path>-<file name>` in `locks.git`; take `git update-ref <ref> <mark> <zeros>`, give `update-ref -d <ref> <mark>` (holder only). The mark is a blob of the session id, so a lock with this session's mark (left before a reload) is taken at once.
   - Wait: 15 ms doubling to 250 ms with jitter, `LOCK_WAIT_MS` (2 s) total. `$.clock.sleep` counts against a hook's 10 s.
@@ -59,7 +58,7 @@ locks.git/                    bare git repository; its refs are the locks on the
 - `/backseat forget [project|<language>|everything]` (`forget.ts`; dialogs in `forget()`):
   - Every dialog has "Keep it" first (Enter keeps); only the exact "Forget it" proceeds. Everything also needs the typed phrase "forget everything". Returns at once; result is a `$.ui.log` line. Works while off.
   - A language also deletes its `.bak` and `.broken`. Everything also deletes `locks.git` and `sessions.json`.
-  - A project also fences what is in flight: the running review's id and scope dropped (its answer is nobody's), watchdog cancelled, watched files and skip reason emptied, Explain's `reset()` bumps a generation that `commit` checks, so nothing writes the folder back. Code only, no kit test.
+  - A project also fences what is in flight: the running review's id and scope dropped (its answer is nobody's), watchdog cancelled, Explain's `reset()` bumps a generation that `commit` checks, so nothing writes the folder back. Code only, no kit test.
 - Verified: live (2 sessions × 150 concurrent changes: 300/300 with the lock, 292–294 without; `.bak`, stale-lock takeover, migration, forget flows). Write 8–16 ms, read/list 3 ms, stat 1 ms, `rm` 5 ms.
 
 ## Debug log
@@ -76,7 +75,7 @@ For developing Backseat Driver, not for users: everything the tutor does, one lo
   - `meta` (started, stopped with why); `cmd` (every `/backseat`); `hook` (`session.start`, `classic.SessionStart`, `session.end`, `prompt.compose` when its addition changes, `prompt.context`, `prompt.submit` with attachments, main `turn.complete` with reason, `session.attach`/`detach`)
   - `git` (argv, exit, output, named by verb); `store` (broken file, restore, change without lock, another session's write); `fs` (`read`, `write`, `list`, `remove` in the data folder; `source` for a repo file, by size)
   - `model` (whole request and result, by job); `agent` (`register`, `spawn`, `finished`); `tool` (input and answer); `guard` (edit denied or let through)
-  - `state`: `mode`, `watch`, `review`, `progress`, `working`, `speech`, `carried on`, `said on`, `said goodbye`, `said off`, `nowhere to draw`, `editors`
+  - `state`: `mode`, `watch`, `review`, `working`, `speech`, `carried on`, `said on`, `said goodbye`, `said off`, `nowhere to draw`, `editors`
   - `watch` (`saved`, `head moved`); `look` (`start`, `done`, `nothing to look at`, `reply not understood`); `start` (`engaging`, `engaged` with duration); `timer`; `process` (`claude`); `explain`; `error` (with stack)
   - `ui`: every pane key; `pane opened` (`isPlaced`, reason), `pane closed` (`person`, `plugin`, `unload`), `answered`/`not answered`, `scroll` (offset, by, `person`/`plugin`; a wheel at the edge asking for its own offset is not logged), `scroll to top` (with the host's answer), `row step`, `ring` (with the host's answer), `ring kept` (a person's move refused), `pane refocused`
   - `shown`: a drawing (`pane` or `band`) once it stood `SHOWN_SETTLE_MS` (500 ms) and differs from the last logged (`isSameShown` treats spinner frames as one). A word-by-word line is a few records.

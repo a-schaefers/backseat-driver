@@ -116,9 +116,9 @@ export const wakeAtWire: (facts: PlayFactsWire) => { has: boolean; at: number }
 export const isLookDueWire: (facts: PlayFactsWire) => (now: number) => boolean
 
 // The review queue
-/** `isReviewed` is the stage: true once the review is done with. `attempts` is a whole number. */
+/** `isReviewed` is the stage: true once the review is done with, and nothing more is needed. `attempts` is a whole number. */
 export type WaitingWire = { hash: string; title: string; at: number; isReviewed: boolean; attempts: number }
-export type WantedWire = { wantsReview: boolean; wantsAssessment: boolean }
+export type WantedWire = { wantsReview: boolean }
 /** `has` is false when there is no such commit, and `commit` is then empty. */
 export type NextWire = { has: boolean; commit: WaitingWire }
 export const currentQueueWire: (commits: WaitingWire[]) => (now: number) => WaitingWire[]
@@ -128,7 +128,6 @@ export const reviewedWire: (commits: WaitingWire[]) => (hash: string) => Waiting
 export const withAttemptWire: (commits: WaitingWire[]) => (hash: string) => WaitingWire[]
 export const isSpentWire: (commits: WaitingWire[]) => (hash: string) => boolean
 export const nextToReviewWire: (commits: WaitingWire[]) => (wanted: WantedWire) => NextWire
-export const nextToAssessWire: (commits: WaitingWire[]) => (wanted: WantedWire) => NextWire
 export const settledInWire: (commits: WaitingWire[]) => (wanted: WantedWire) => string[]
 export const retryMs: (attempts: number) => number
 /** `jobBlock` is '' when the job's request is not refused. */
@@ -172,32 +171,6 @@ export type DeadlineWire = { name: string; at: number }
 export const armingWire: (isArmed: boolean) => (armedFor: number) => (deadlines: DeadlineWire[]) => { next: string; at: number }
 export const delayMsWire: (at: number) => (now: number) => number
 export const dueNowWire: (deadlines: DeadlineWire[]) => (now: number) => string[]
-
-// Growth
-export type GrowthItemWire = { kind: string; what: string; count: number; total: number }
-export type GrowthFactsWire = {
-  seen: { commit: string; skill: string; rank: number; isShown: boolean; weight: number }[]
-  lessons: { id: string; title: string; rank: number; steps: number; done: number; checked: number; helped: number; isCounted: boolean; skills: string[] }[]
-  topics: { topic: string; flagged: number; explained: number; sinceLooks: number }[]
-  linesRead: number
-}
-/** `rank` 0 to 3 is beginner to senior, -1 none. `encouragement` holds at most one item. */
-export type GrowthWire = {
-  rank: number
-  score: number
-  toNext: number
-  shown: number
-  missed: number
-  lessonSteps: number
-  habitsImproved: number
-  stillComing: number
-  workOn: GrowthItemWire[]
-  neededHelp: GrowthItemWire[]
-  improved: GrowthItemWire[]
-  toRaise: GrowthItemWire[]
-  encouragement: GrowthItemWire[]
-}
-export const growthWire: (facts: GrowthFactsWire) => GrowthWire
 
 // Ledger: the project's issues (Kernel.Ledger). Flat, every field present.
 export type LedgerFindingWire = {

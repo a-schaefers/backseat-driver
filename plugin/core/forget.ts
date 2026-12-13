@@ -1,4 +1,4 @@
-import { lessonsDir, profilePath, progressPath, projectDir, REMOVABLE } from './datahome'
+import { legacyLanguagePaths, profilePath, projectDir, REMOVABLE } from './datahome'
 import { languageName } from './languages'
 import { backupPath, brokenPath } from './store'
 
@@ -17,7 +17,7 @@ export function parseScope(rest: string): Scope | null {
 
 export const SCOPE_QUESTION = 'What should be forgotten?'
 export const SCOPE_PROJECT = 'This project: its journal and cache'
-export const SCOPE_LANGUAGE = 'One language: its profile and progress'
+export const SCOPE_LANGUAGE = 'One language: its profile'
 export const SCOPE_EVERYTHING = 'Everything'
 export const LANGUAGE_QUESTION = 'Which language? Type its name if it is not listed.'
 
@@ -27,7 +27,7 @@ export const FORGET = 'Forget it'
 
 /** Forgetting everything also takes these words, typed out. */
 export const PHRASE = 'forget everything'
-export const PHRASE_QUESTION = `This erases every profile, every progress record and every project's journal and cache. Type "${PHRASE}" to go ahead.`
+export const PHRASE_QUESTION = `This erases every profile and every project's journal and cache. Type "${PHRASE}" to go ahead.`
 export const PHRASE_OPTIONS = ['Keep everything', 'Cancel'] as const
 
 export function isPhrase(answer: string): boolean {
@@ -49,9 +49,9 @@ export function describeScope(scope: Scope, projectName: string): string {
     case 'project':
       return `the journal and cache of this project (${projectName})`
     case 'language':
-      return `your ${languageName(scope.language)} profile and progress`
+      return `your ${languageName(scope.language)} profile`
     case 'everything':
-      return "every profile, every progress record and every project's journal and cache"
+      return "every profile and every project's journal and cache"
   }
 }
 
@@ -64,13 +64,12 @@ export function scopePaths(root: string, repoRoot: string, scope: Scope): string
   switch (scope.kind) {
     case 'project':
       return repoRoot === '' ? [] : [projectDir(root, repoRoot)]
-    case 'language':
-      // With each file go the copies the store keeps beside it.
-      // The lessons of the language are part of its progress.
-      return [
-        ...[profilePath(root, scope.language), progressPath(root, scope.language)].flatMap(path => [path, backupPath(path), brokenPath(path)]),
-        lessonsDir(root, scope.language),
-      ]
+    case 'language': {
+      // With each file go the copies the store keeps beside it, and what earlier versions kept about the language.
+      const [progress = '', lessons = ''] = legacyLanguagePaths(root, scope.language)
+
+      return [...[profilePath(root, scope.language), progress].flatMap(path => [path, backupPath(path), brokenPath(path)]), lessons]
+    }
     case 'everything':
       return REMOVABLE.map(name => `${root}/${name}`)
   }

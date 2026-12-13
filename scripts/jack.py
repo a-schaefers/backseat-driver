@@ -56,7 +56,6 @@ somebody's session: never without being asked. Nothing here calls a model.
 from __future__ import annotations
 
 import argparse
-import codecs
 import fcntl
 import functools
 import json
@@ -92,12 +91,6 @@ SELF_GRACE_MS = 15_000
 TAB_SETTLE_MS = 2_000
 # What the tutor holds of the time in the editor is up to a slice of attention (2 min) and a journal write (30 s) ahead of the file.
 WORKING_SLACK_MS = 150_000
-# A commit of the person's own this old with no review must be accounted for by the Growth tab.
-HEAD_GRACE_MS = 20 * 60_000
-# How much of a process's output Claude Code keeps (`$.process.run`, `isStdoutTruncated`): a patch past it is read in part.
-OUTPUT_CAP = 4 * 1024 * 1024
-# How many of a record's latest assessed commits are measured against that cap.
-ASSESSED_MEASURED = 5
 # A deadline this far past its time has not been met.
 OVERDUE_MS = 15_000
 # After a reload the watchers are killed and started again: this long, a mismatch with the processes is that.
@@ -106,7 +99,6 @@ WATCHERS_GRACE_MS = 5_000
 # behind the files. The driver writes them itself, and reads the shared ones from its scan within a few seconds.
 FOLLOW_GRACE_MS = LEASE_BEAT_MS + 5_000
 DRIVER_GRACE_MS = 5_000
-SHARED_GRACE_MS = 15_000
 # What the pane calls the first look around a project, which reviews nothing and is kept in project.json, not reviews.json (plugin/core/review.ts).
 SURVEY_SUBJECT = "a first look around this project"
 # What the pane calls an audit of the codebase for issues, kept in reviews.json under no commit (plugin/core/review.ts).
@@ -129,15 +121,12 @@ EDITOR_LIVE_MS = 600_000
 COMMENT_LINE = re.compile(r"^(//|#|/\*|\*|--|<!--|;|%)")
 # The lines the empty play-by-play draws about the ledger (plugin/core/findings.ts `ledgerLine`): one of them, always.
 LEDGER_LINE_STARTS = ("Open in the deep review: ", "The audit found nothing open", "The audit has not finished", "Not audited for issues yet.")
-# The bar for a first placement (plugin/core/progress.ts): a level on a record under it is one the rules no longer support.
-PLACE_OBSERVATIONS = 8
-PLACE_COMMITS = 3
-PLACE_LINES = 80
 # The spinner's marks behind a tab at work (plugin/hooks/pane.tsx `SPINNER`), bare after the tab's name: a drawing and a screen
 # caught a tick apart differ only there.
 SPINNER = "·✢✳✶✻✽"
-# The first pieces of a drawing are the six tabs: the top of the pane, which is never below the fold.
-HEAD_PIECES = 6
+# The first pieces of a drawing are the five tabs (plugin/hooks/pane.tsx `TABS`; six until Growth and Lessons went,
+# 2026-12-13): the top of the pane, which is never below the fold.
+HEAD_PIECES = 5
 # Claude Code docks a pane at the side from this many columns (CLAUDE.md, "Mod API"); under it the pane goes above the prompt.
 DOCK_COLUMNS = 110
 # The owner's sessions load this copy of `plugin/` (their `claude` adds `--plugin-dir` for it), which `sync` brings up
@@ -667,8 +656,6 @@ def is_busy(state: dict | None) -> str:
         return "a look is " + ("running" if play == "looking" else "about to start")
     if dig(state, "pane.review.state") == "running":
         return "an audit is running" if dig(state, "pane.review.subject") == AUDIT_SUBJECT else "a deep review is running"
-    if dig(state, "pane.progress.busy"):
-        return "a look at progress is running"
     return ""
 
 
@@ -1046,50 +1033,6 @@ def pick(w: dict, name: str | None) -> dict | None:
 
 
 # ------------------------------------------------------------------ the checks ----
-def check_progress_files(home: pathlib.Path) -> list[tuple[str, str]]:
-    """Each language's progress record, against itself: a report left under no level (the model's words for a placement
-    since withdrawn stood under "Not placed yet": the third ui-truth pass, 2026-10-06), and a level that is not the one
-    the history last reached (the history records levels reached, never one taken away)."""
-    out: list[tuple[str, str]] = []
-    for file in sorted((home / "progress").glob("*.json")):
-        record = read_json(file)
-        if not isinstance(record, dict):
-            continue
-        level = record.get("level")
-        history = [h for h in (record.get("history") or []) if isinstance(h, dict)]
-        report = record.get("report") if isinstance(record.get("report"), dict) else None
-        withdrawn_at = record.get("withdrawnAt") or 0
-        reached_at = (history[-1].get("at") or 0) if history else 0
-        # A report under no level is the placement's when it was written after the level the history last reached and
-        # before the withdrawal (or with no withdrawal on record, by a copy from before withdrawals were marked).
-        is_stale = level is None and report is not None and history and (report.get("at") or 0) >= reached_at and (withdrawn_at == 0 or (report.get("at") or 0) < withdrawn_at)
-        # Under no level, why a level and what the next needs are the model's words for a level the code did not give,
-        # whether withdrawn since or never given (the seventh ui-truth pass, 2026-10-06: "To reach junior, …" under
-        # "Not placed yet" at a first assessment). The tutor drops them as the record is written and as it is read.
-        has_words = report is not None and bool(report.get("why") or report.get("next") or report.get("encouragement"))
-        if is_stale:
-            out.append((BAD, f"progress/{file.name} has no level and still the report of the placement withdrawn: the Growth tab would say “Not placed yet” over its words"))
-        elif level is None and has_words:
-            # Nothing draws or tells them since 2026-10-06, and a session with the language in play mends the file at
-            # switch-on: until one does, the file keeps them, which is worth a note and no more.
-            out.append((NOTE, f"progress/{file.name} has no level and keeps the model's words for the level it proposed (why, what the next level needs, or its praise): nothing shows them, and a session with {record.get('language') or 'the language'} in play mends the file at switch-on"))
-        elif level and history and history[-1].get("to") != level:
-            out.append((BAD, f"progress/{file.name} is at {level} and its history last reached {history[-1].get('to')}: a level the history does not account for"))
-        else:
-            out.append((FINE, f"progress/{file.name} is at {level or 'no level'}, as its history and report say"))
-        # The lines read, against git: an older recount counted blank lines too, where every assessment counts the
-        # non-blank ones (the seventeenth ui-truth pass, 2026-10-07: bashscripts' 31 read as 39).
-        recount = lines_recount(home, record)
-        said = record.get("linesRead") or 0
-        if recount is not None and recount[0] != said:
-            language = record.get("language") or file.stem
-            if record.get("isLinesNonBlank") is True:
-                out.append((BAD, f"progress/{file.name} has read {said} line(s), and its {len(record.get('assessed') or [])} assessed commit(s) add {recount[0]} non-blank line(s) of {language} in {tilde(recount[1])}: the bar is held against a count the rules do not make"))
-            else:
-                out.append((NOTE, f"progress/{file.name} has read {said} line(s), counted by an older recount with the blank ones; its assessed commits add {recount[0]} non-blank in {tilde(recount[1])}, and a session with {language} in play counts them again at switch-on"))
-    return out
-
-
 def marker_text() -> str:
     """What the data folder's marker says, as plugin/core/datahome.ts `MARKER_TEXT` writes it."""
     try:
@@ -1135,7 +1078,6 @@ def check_homes(w: dict) -> list[tuple[str, str]]:
     now = w["now"]
     live = {s["id"]: s for s in w["sessions"]}
     for home in w["homes"]:
-        out += check_progress_files(home)
         out += check_editor_roots(home, now)
         out += check_marker(home)
     for home in w["homes"]:
@@ -1304,15 +1246,6 @@ def check_session_once(w: dict, s: dict, rows: list[str] | None) -> list[tuple[s
         if dig(state, "pane.tab") == "play" and watch_state not in ("following", "no-git", "paused", "starting") and "No notes. Keep going." in drawn_now:
             out.append((BAD, f"{who}'s Play-by-play tab says “No notes. Keep going.” and no look has ever run: it reads as an all-clear on code nothing has looked at"))
 
-    # The Growth tab under no level never says what the next level needs: those are the model's words for a level it
-    # was not given (the seventh ui-truth pass, 2026-10-06: "Not placed yet" over "Next level: To reach junior, …").
-    records = dig(state, "pane.progress.records")
-    if dig(state, "pane.tab") == "profile" and isinstance(records, list) and records and all(isinstance(r, dict) and r.get("level") is None for r in records):
-        if any(t.startswith("Next level:") for t in drawn_now):
-            out.append((BAD, f"{who}'s Growth tab says “Not placed yet” and under it what the next level needs: the model's words for a level it was not given"))
-    if dig(state, "pane.tab") == "profile" and isinstance(records, list):
-        out += check_growth_counts(who, drawn_now, records)
-        out += check_growth_twice(who, drawn_now)
     out += check_keys_walk(who, state, rows)
 
     # The watchers it says it runs.
@@ -1351,7 +1284,6 @@ def check_session_once(w: dict, s: dict, rows: list[str] | None) -> list[tuple[s
             out.append((BAD, f"{who} has {len(notes)} open note(s) in its pane, and notes.json, written {ago(now - (project['notes_at'] or 0))} ago, lacks {len(lost)} of them: a restart would lose them"))
     out += check_cache(w, s, project)
     out += check_issues(w, s, project)
-    out += check_lately(who, state, w)
     out += check_notes_lines(who, state, root)
     out += check_explain_fresh(who, state, root, project)
     out += check_explain_insights(who, state, root, project)
@@ -1575,22 +1507,6 @@ def check_speech_kept(who: str, state: dict, records: list[dict]) -> list[tuple[
     if last != said:
         return [(BAD, f"{who}'s character says “{said[:60]}”, and the last line it was given, at {clock(given[-1].get('t'))}, was “{last[:60]}”: a line changed with nothing saying so")]
     return [(FINE, f"{who}'s character says the last line it was given")]
-
-
-def check_growth_twice(who: str, texts: list[str]) -> list[tuple[str, str]]:
-    """One subject once in a Growth list: "output escaping" and "path resolution" each stood twice under "Needed help
-    with", once raised and once asked about (the twentieth ui-truth pass, 2026-10-07)."""
-    out: list[tuple[str, str]] = []
-    subjects: list[str] = []
-    for text in texts + [""]:
-        if text.startswith("- ") and ":" in text:
-            subjects.append(text[2:].split(":")[0])
-            continue
-        twice = sorted({x for x in subjects if subjects.count(x) > 1})
-        if twice:
-            out.append((NOTE, f"{who}'s Growth tab lists {', '.join(f'“{x}”' for x in twice)} twice in one list"))
-        subjects = []
-    return out
 
 
 def strip_badge(tab: str, state: dict) -> str | None:
@@ -2007,7 +1923,6 @@ def mod_tables() -> dict:
 
     return {
         "extensions": set(re.findall(r"^\s*['\"]?([^'\":\s]+)['\"]?\s*:", table, re.M)) - {"const BY_EXTENSION"},
-        "languages": dict(re.findall(r"^\s*['\"]?([^'\":\s]+)['\"]?\s*:\s*'([^']+)'", table, re.M)),
         "locks": strings_of("LOCK_FILES"),
         "folders": strings_of("GENERATED_FOLDERS"),
         "not_source": re.compile(re.search(r"const NOT_SOURCE = /(.+)/i", noise).group(1), re.I),
@@ -2042,89 +1957,6 @@ def mod_own_files(root: str, skipped: list) -> list[str] | None:
         own.append(path)
     theirs = [str(s.get("path")) for s in skipped if isinstance(s, dict) and rules["vendored_why"].search(str(s.get("why", "")))]
     return [path for path in own if not any(path == other or (other.endswith("/") and path.startswith(other)) for other in theirs)]
-
-
-def unquote_git(path: str) -> str:
-    """A path as git prints it in a patch header (`unquoted` in core/authorship.ts): one with a character outside plain
-    ASCII, a quote or a backslash comes in double quotes, with C escapes and its UTF-8 bytes in octal."""
-    if len(path) < 2 or not (path.startswith('"') and path.endswith('"')):
-        return path
-    try:
-        return codecs.escape_decode(path[1:-1].encode("latin-1", "backslashreplace"))[0].decode("utf-8", "replace")
-    except ValueError:
-        return path[1:-1]
-
-
-def mod_language(path: str, rules: dict) -> str | None:
-    """A file's language as the mod tells it (`languageOf` in core/languages.ts), or None for one it does not know."""
-    name = path.rsplit("/", 1)[-1]
-    dot = name.rfind(".")
-    return rules["languages"].get(name[dot + 1:].lower()) if dot > 0 else None
-
-
-def mod_noise(path: str, rules: dict) -> bool:
-    """Whether the mod never reads a file (`isNoiseFile` in core/noise.ts): a lock file, a name that is no source, or a
-    file in a generated or vendored folder."""
-    parts = path.split("/")
-    return parts[-1] in rules["locks"] or bool(rules["not_source"].search(parts[-1])) or any(folder in rules["folders"] for folder in parts[:-1])
-
-
-_ADDED: dict[tuple[str, str, str], int | None] = {}
-_PRESENT: dict[tuple[str, tuple[str, ...]], bool] = {}
-
-
-def added_nonblank(root: str, hash_: str, language: str) -> int | None:
-    """The non-blank lines a commit adds in one language, as the tutor counts a commit's lines for a progress record
-    (`addedLines` and `sizeOf` in core/authorship.ts), or None when git does not know the commit here or its patch is
-    past what the host keeps."""
-    key = (root, hash_, language)
-    if key not in _ADDED:
-        try:
-            p = subprocess.run(["git", "--no-optional-locks", "-C", root, "show", "--format=", "--no-color", "--no-ext-diff", "--unified=0", hash_], capture_output=True, timeout=30)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if p.returncode != 0 or len(p.stdout) > OUTPUT_CAP:
-            _ADDED[key] = None
-            return None
-        rules = mod_tables()
-        count, current, in_hunk = 0, False, False
-        for line in p.stdout.decode("utf-8", "replace").split("\n"):
-            if line.startswith("diff --git "):
-                current, in_hunk = False, False
-                continue
-            if line.startswith("@@"):
-                in_hunk = True
-            if not in_hunk and line.startswith("+++ "):
-                path = unquote_git(line[4:].strip())
-                path = path[2:] if path.startswith("b/") else path
-                current = path != "/dev/null" and not mod_noise(path, rules) and mod_language(path, rules) == language
-                continue
-            if current and line.startswith("+") and line[1:].strip():
-                count += 1
-        _ADDED[key] = count
-    return _ADDED[key]
-
-
-def lines_recount(home: pathlib.Path, record: dict) -> tuple[int, str] | None:
-    """The non-blank lines a progress record's assessed commits add in its language, counted in the first repository of
-    the data folder's projects that has all of them, with that repository; None when none has them all (a record is one
-    language's across projects) or a patch is past what the host keeps."""
-    assessed = tuple(str(h) for h in (record.get("assessed") or []) if isinstance(h, str))
-    language = str(record.get("language") or "")
-    if not assessed or not language:
-        return None
-    for project in projects(home):
-        root = str(project.get("root") or "")
-        if not root or not pathlib.Path(root).is_dir():
-            continue
-        key = (root, assessed)
-        if key not in _PRESENT:
-            _PRESENT[key] = git_out(root, "show", "-s", "--format=%H", *assessed) is not None
-        if not _PRESENT[key]:
-            continue
-        counts = [added_nonblank(root, h, language) for h in assessed]
-        return None if any(c is None for c in counts) else (sum(c for c in counts if c is not None), root)
-    return None
 
 
 def split_entries(text: str) -> list[tuple[str, str]]:
@@ -2238,10 +2070,10 @@ def check_keys_walk(who: str, state: dict, rows: list[str] | None) -> list[tuple
     for label, keys_of in sorted(labels.items()):
         if len(keys_of) > 1:
             out.append((BAD, f"{who}'s pane offers {' and '.join(sorted(keys_of))} under one label, “{label}”: a reader cannot tell what each does"))
-    # The hint promises j and k only where the tab offers them (the same pass: "j k move" on Growth).
+    # The hint promises j and k only where the tab offers them (the same pass: "j k move" on the Growth tab, since removed).
     if any("j k move" in text for text in texts) and "j: next" not in texts:
         out.append((BAD, f"{who}'s keys row says “j k move” on a tab that offers no j or k"))
-    # A piece marked as a row (▸, ▾) is a row to press (the same pass: a lesson's next step).
+    # A piece marked as a row (▸, ▾) is a row to press (the same pass: a lesson's next step, on the Lessons tab since removed).
     row_labels = pane.get("rowLabels")
     if isinstance(row_labels, list):
         loose = [text for text in texts if text.startswith(("▸ ", "▾ ")) and text not in row_labels]
@@ -2257,34 +2089,6 @@ def check_keys_walk(who: str, state: dict, rows: list[str] | None) -> list[tuple
         typed = prompt_text(rows)
         if typed and len(typed) <= 6 and all(ch in hotkeys for ch in typed):
             out.append((NOTE, f"{who}'s prompt holds “{typed}”, keys of its pane, while the pane does not have the keyboard: they were typed for the pane"))
-    return out
-
-
-def check_growth_counts(who: str, texts: list[str], records: list) -> list[tuple[str, str]]:
-    """The Growth tab's counts against the records it draws: "6.5 shown, 3.5 missed" were weights read as counts, and
-    "8 of 8 observations" stood for fifteen (the seventeenth ui-truth pass, 2026-10-07)."""
-    out: list[tuple[str, str]] = []
-    tallies = []
-    for r in records:
-        if not isinstance(r, dict):
-            continue
-        seen = [o for o in (r.get("observations") or []) if isinstance(o, dict)]
-        tallies.append({"shown": sum(1 for o in seen if o.get("verdict") == "shown"), "missed": sum(1 for o in seen if o.get("verdict") == "missed"),
-                        "observations": len(seen), "commits": len({o.get("commit") for o in seen}), "lines read": r.get("linesRead") or 0})
-    if not tallies:
-        return out
-    for text in texts:
-        m = re.search(r"own commits: ([\d.]+) shown, ([\d.]+) missed", text)
-        if m and not any(str(t["shown"]) == m.group(1) and str(t["missed"]) == m.group(2) for t in tallies):
-            out.append((BAD, f"{who}'s Growth tab counts “{m.group(0)}”, and the records it draws hold " + "; ".join(f"{t['shown']} shown, {t['missed']} missed" for t in tallies) + ": weights read as counts"))
-        for has, needs, what in re.findall(r"(\d+) of (\d+) (observations|commits|lines read)", text):
-            if int(has) >= int(needs):
-                out.append((BAD, f"{who}'s Growth tab says “{has} of {needs} {what}”: a figure capped at the bar, which the record may pass"))
-            elif not any(t[what] == int(has) for t in tallies):
-                out.append((BAD, f"{who}'s Growth tab says “{has} of {needs} {what}”, and no record it draws has {has}"))
-        for has, what in re.findall(r"(\d+) (observations|commits|lines read) \(\d+ needed\)", text):
-            if not any(t[what] == int(has) for t in tallies):
-                out.append((BAD, f"{who}'s Growth tab says “{has} {what}”, and no record it draws has {has}"))
     return out
 
 
@@ -2517,30 +2321,11 @@ def check_issues(w: dict, s: dict, project: dict | None) -> list[tuple[str, str]
     return out
 
 
-def check_lately(who: str, state: dict, w: dict) -> list[tuple[str, str]]:
-    """The commits the Growth tab cites under "Lately" (`lately` in core/progress.ts: the three latest observations),
-    against the repositories of the projects they name: one no repository here has is history the tab presents as
-    present (the sixteenth ui-truth pass, 2026-10-07: php-hello's commit from before the repository was made again)."""
-    out: list[tuple[str, str]] = []
-    folders = [p for home in w["homes"] for p in projects(home)]
-    for record in (dig(state, "pane.progress.records") or []):
-        if not isinstance(record, dict):
-            continue
-        for seen in list(reversed([o for o in (record.get("observations") or []) if isinstance(o, dict)]))[:3]:
-            named = [p for p in folders if p["id"].rsplit("-", 1)[0] == seen.get("project") and p.get("root")]
-            commit = str(seen.get("commit", ""))
-            if not commit or any(git_out(str(p["root"]), "cat-file", "-t", commit) for p in named if pathlib.Path(str(p["root"])).exists()):
-                continue
-            out.append((NOTE, f"{who}'s Growth tab cites commit {commit[:7]} in {seen.get('project')} under “Lately”, and no repository here has it: history from before that project was made again"))
-            return out
-    return out
-
-
 def check_cache(w: dict, s: dict, project: dict | None) -> list[tuple[str, str]]:
     """The pane against the project's cache on disk and the person's record: what a restart, a takeover and a
     session that does not drive take up from the folder, and what every session keeps in step with. The deep
-    reviews, the notes kept about files unchanged since, what they said they are working on, the commits waiting,
-    the level. The driver writes the project's files itself; a session that does not drive reads them at each beat
+    reviews, the notes kept about files unchanged since, what they said they are working on, the commits waiting.
+    The driver writes the project's files itself; a session that does not drive reads them at each beat
     of the lease, and the shared ones every session reads within seconds: a file written within that is not held
     against a pane. The owner's 2026-10-06: a fresh session beside the night's showed an empty Deep review tab with
     four reviews on disk, and took the cache for broken."""
@@ -2605,70 +2390,6 @@ def check_cache(w: dict, s: dict, project: dict | None) -> list[tuple[str, str]]
         if count != counted:
             out.append((BAD, f"{who}'s Deep review tab counts {counted} commit(s) waiting for their review, and queue.json has {count}"))
 
-    # The latest reviewed commit, accounted for: assessed in some record, waiting, or with its reason on record. A reader
-    # with four reviews in the tab and "3 of 3 commits" in Growth had no way to learn why (the fourth ui-truth pass, 2026-10-06).
-    latest = next((r for r in reversed(reviews) if r.get("commit")), None)
-    if latest is not None and isinstance(dig(state, "pane.progress"), dict) and (dig(state, "loaded.options.progress_report") is not False) and s["home"] is not None:
-        short = str(latest.get("commit"))
-        assessed = any(str(h).startswith(short) for file in (s["home"] / "progress").glob("*.json") for h in ((read_json(file) or {}).get("assessed") or []))
-        waiting = any(str(c.get("hash", "")).startswith(short) for c in (dig(project["queue"], "commits") or []) if isinstance(c, dict)) if isinstance(project["queue"], dict) else False
-        said = " ".join(str(x) for x in (dig(state, "pane.progress.skipped"), dig(state, "pane.progress.busy"), (read_json(project["dir"] / "watched.json") or {}).get("skipped")) if x)
-        if not assessed and not waiting and short not in said and settled(project["reviews_at"], SHARED_GRACE_MS):
-            out.append((BAD, f"{who}'s Growth tab says nothing of commit {short}, which the Deep review tab reviewed at {clock(latest.get('at'))}: not assessed, not waiting, and no reason on record"))
-        elif not assessed and not waiting:
-            out.append((FINE, f"{who}'s Growth tab says why commit {short} did not count"))
-
-    # With no review of any commit, HEAD itself: the person's own, old enough to have been looked at, must be
-    # assessed, waiting, or named in the reason on record (the ninth ui-truth pass, 2026-10-07: an import of 385
-    # files, skipped silently by a first placement under a copy from before the reason was kept, and nothing since said why).
-    identity = [str(x).lower() for x in (dig(state, "pane.progress.identity") or []) if isinstance(x, str)]
-    root_now = state.get("repoRoot") or ""
-    if latest is None and identity and root_now and isinstance(dig(state, "pane.progress"), dict) and (dig(state, "loaded.options.progress_report") is not False) and s["home"] is not None:
-        parts = (git_out(root_now, "log", "-1", "--format=%H%x00%ae%x00%ct") or "").strip().split("\0")
-        if len(parts) == 3 and parts[1].lower() in identity and parts[2].isdigit() and now - int(parts[2]) * 1000 > HEAD_GRACE_MS:
-            short = parts[0][:7]
-            assessed = any(str(h).startswith(short) for file in (s["home"] / "progress").glob("*.json") for h in ((read_json(file) or {}).get("assessed") or []))
-            waiting = any(str(c.get("hash", "")).startswith(short) for c in (dig(project["queue"], "commits") or []) if isinstance(c, dict)) if isinstance(project["queue"], dict) else False
-            said = " ".join(str(x) for x in (dig(state, "pane.progress.skipped"), dig(state, "pane.progress.busy"), (read_json(project["dir"] / "watched.json") or {}).get("skipped")) if x)
-            if not assessed and not waiting and short not in said:
-                out.append((BAD, f"{who}'s Growth tab says nothing of HEAD {short}, the person's own commit of {ago(now - int(parts[2]) * 1000)} ago with no review: not assessed, not waiting, and no reason on record"))
-            else:
-                out.append((FINE, f"{who}'s Growth tab accounts for HEAD {short}, the person's own commit with no review"))
-
-    # A patch past what the host keeps is read in part: the numbers in the skip line are a floor and must say so, and a
-    # commit assessed on such a patch was judged on part of its code (the tenth ui-truth pass, 2026-10-07: "5400
-    # lines in 16 files" for 21155, the person's own code after a vendored file never read).
-    skipped_now = str(dig(state, "pane.progress.skipped") or (read_json(project["dir"] / "watched.json") or {}).get("skipped") or "")
-    cut_named = re.search(r"Commit ([0-9a-f]{7,40}) ", skipped_now)
-    root_cut = state.get("repoRoot") or ""
-    if cut_named and root_cut and "lines in" in skipped_now and "more than" not in skipped_now and "larger than the tutor reads" not in skipped_now:
-        size = patch_size(root_cut, cut_named.group(1))
-        if size is not None and size > OUTPUT_CAP:
-            out.append((BAD, f"{who}'s Growth tab counts commit {cut_named.group(1)}'s patch as whole, and it is {size // 1024 // 1024} MiB, past the {OUTPUT_CAP // 1024 // 1024} MiB the host keeps: the numbers are of its start"))
-    if root_cut and s["home"] is not None:
-        for file in sorted((s["home"] / "progress").glob("*.json")):
-            for hash_ in ((read_json(file) or {}).get("assessed") or [])[-ASSESSED_MEASURED:]:
-                size = patch_size(root_cut, str(hash_))
-                if size is not None and size > OUTPUT_CAP:
-                    out.append((BAD, f"progress/{file.name} assessed commit {str(hash_)[:7]} on a patch of {size // 1024 // 1024} MiB, past the {OUTPUT_CAP // 1024 // 1024} MiB the host keeps: judged on part of its code"))
-
-    # The watched files of a commit the tab says did not count: they leave with it, as a settled commit's do, or a
-    # later commit of the person's own weighs in full for saves the tutor never watched (the fifth ui-truth pass, 2026-10-06).
-    skipped_text = str(dig(state, "pane.progress.skipped") or (read_json(project["dir"] / "watched.json") or {}).get("skipped") or "")
-    m = re.search(r"Commit ([0-9a-f]{7,40}) ", skipped_text)
-    watched = (read_json(project["dir"] / "watched.json") or {}).get("paths") or []
-    root = state.get("repoRoot") or ""
-    if m and watched and root:
-        named = git_out(root, "show", "--name-only", "--format=", m.group(1))
-        kept = sorted(set(watched) & set((named or "").split())) if named is not None else []
-        # A file saved since that commit is watched for the next one, whatever that commit held (the twentieth ui-truth
-        # pass, 2026-10-07: index.php, in the owner's import and saved an hour after it, called a leftover).
-        made = (git_out(root, "show", "-s", "--format=%ct", m.group(1)) or "").strip()
-        if made.isdigit():
-            kept = [path for path in kept if (mtime_ms(pathlib.Path(root) / path) or 0) < (int(made) + 1) * 1000]
-        if kept and settled(mtime_ms(project["dir"] / "watched.json"), SHARED_GRACE_MS):
-            out.append((BAD, f"{who} keeps {len(kept)} watched file(s) of commit {m.group(1)}, which did not count: {', '.join(kept[:3])}{' and more' if len(kept) > 3 else ''}: a later commit of theirs would weigh in full for saves never watched"))
-
     # A review of another day drawn with a bare time of day, on the open Deep review tab: a stale clock to a reader.
     if dig(state, "pane.tab") == "review":
         older = [r for r in (pane_review.get("older") or []) if isinstance(r, dict)]
@@ -2682,23 +2403,6 @@ def check_cache(w: dict, s: dict, project: dict | None) -> list[tuple[str, str]]
                 out.append((BAD, f"{who}'s Deep review tab dates “{r.get('subject')}” {bare}, a time of day, and it is of {day_clock(at, now)[:-3]}: a reader takes it for today's"))
                 break
 
-    # The level, which any session may change, and which the bar for a first placement has to support: a provisional
-    # level placed under an older bar stood for a day with "Not placed yet" above it (the second ui-truth pass, 2026-10-06).
-    for record in (dig(state, "pane.progress.records") or []):
-        if not isinstance(record, dict):
-            continue
-        language = str(record.get("language", ""))
-        seen = [o for o in (record.get("observations") or []) if isinstance(o, dict)]
-        commits = len({o.get("commit") for o in seen})
-        lines = record.get("linesRead") or 0
-        if record.get("level") and record.get("isProvisional") and (len(seen) < PLACE_OBSERVATIONS or commits < PLACE_COMMITS or lines < PLACE_LINES):
-            out.append((BAD, f"{who}'s Growth tab places {language} at {record.get('level')} (provisional) on {len(seen)} observation(s) from {commits} commit(s) and {lines} line(s) read, under the bar of {PLACE_OBSERVATIONS} from {PLACE_COMMITS} and {PLACE_LINES}: a placement the rules no longer support"))
-        if s["home"] is None:
-            continue
-        file = s["home"] / "progress" / f"{language}.json"
-        stored = read_json(file) or {}
-        if isinstance(stored, dict) and stored and settled(mtime_ms(file), max(grace, SHARED_GRACE_MS)) and stored.get("level") != record.get("level"):
-            out.append((BAD, f"{who}'s Growth tab places {language} at {record.get('level') or 'no level'}, and progress/{language}.json says {stored.get('level') or 'no level'}"))
     out += check_following_words(who, state, project, s["home"])
     return out
 
@@ -2778,12 +2482,7 @@ def print_bundle(w: dict, s: dict) -> None:
     print(f"review: state {review.get('state')} · subject “{review.get('subject')}” · {'unseen' if review.get('isUnseen') else 'seen'} · {len(older)} in history · opened {review.get('opened', 0)} · waiting {review.get('waiting') or 0}")
     if review.get("text"):
         print(f"  text: “{brief(review.get('text'), 200)}”")
-    for r in (pane.get("progress") or {}).get("records", []) if isinstance(pane.get("progress"), dict) else []:
-        if isinstance(r, dict):
-            # "provisional" belongs to a level, as the pane draws it: a record with none is "not placed".
-            print(f"growth: {r.get('language')} {r.get('level') or 'not placed'}{' (provisional)' if r.get('level') and r.get('isProvisional') else ''} · {len(r.get('observations') or [])} observations")
-    lessons = pane.get("lessons") if isinstance(pane.get("lessons"), dict) else {}
-    print(f"lessons: {len(lessons.get('paths') or [])} path(s) · selected {lessons.get('selected')} · update notice: {brief(pane.get('update'), 80) or '-'} · license line: {brief(pane.get('license'), 80) or '-'}")
+    print(f"update notice: {brief(pane.get('update'), 80) or '-'} · license line: {brief(pane.get('license'), 80) or '-'}")
     speech = pane.get("speech") if isinstance(pane.get("speech"), dict) else {}
     print(f"character says: “{speech.get('text', '')}”")
     setting_rows = [r for r in (pane.get("settings") or []) if isinstance(r, dict)]
@@ -2817,10 +2516,6 @@ def print_bundle(w: dict, s: dict) -> None:
         for f in found:
             print(f"  #{f.get('id')} {f.get('status')} {f.get('severity')} {f.get('category')} {f.get('file')}:{f.get('line')} “{brief(f.get('title'), 80)}” · {f.get('origin')} {f.get('commit') or ''}{' · ' + brief(f.get('condition'), 60) if f.get('condition') else ''}")
     if s["home"] is not None:
-        for file in sorted((s["home"] / "progress").glob("*.json")):
-            stored = read_json(file) or {}
-            if isinstance(stored, dict):
-                print(f"{file.parent.name}/{file.name} (written {ago(now - (mtime_ms(file) or now))} ago): level {stored.get('level') or 'none'}{' (provisional)' if stored.get('level') and stored.get('isProvisional') else ''} · {len(stored.get('observations') or [])} observations")
         print("profiles: " + ", ".join(f.stem for f in sorted((s["home"] / "profiles").glob("*.json"))))
         for e in editors(s["home"]):
             d = e["data"]
@@ -2929,16 +2624,6 @@ def check_said(w: dict, s: dict, rows: list[str] | None) -> list[tuple[str, str]
 
 
 # ------------------------------------------------------------------ what it believes about the world ----
-def patch_size(root: str, hash_: str) -> int | None:
-    """How many bytes a commit's patch is as the tutor asks for it (`commitPatchArgs`: `--unified=0`, no header), or
-    None when git does not know the commit here."""
-    try:
-        p = subprocess.run(["git", "--no-optional-locks", "-C", root, "show", "--format=", "--unified=0", hash_], capture_output=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return len(p.stdout) if p.returncode == 0 else None
-
-
 def git_out(root: str, *args: str) -> str | None:
     code, out, _ = run(["git", "--no-optional-locks", "-C", root, *args], timeout=10)
     return out if code == 0 else None
@@ -3627,9 +3312,10 @@ def cmd_watch(args) -> int:
 
 # ------------------------------------------------------------------ the tour ----
 TOUR_STEPS = ("on", "tabs", "status", "save", "commit", "pause", "off")
-# The pane's tabs by their digits (plugin/hooks/pane.tsx `TABS`): 4 is Growth under its old id. 5 was Settings until
-# Lessons took its place (2026-10-05); the tour pressed 5 and waited for Settings until the first ui-truth pass saw it.
-TAB_IDS = {"1": "play", "2": "review", "3": "explain", "4": "profile", "5": "lessons", "6": "settings"}
+# The pane's tabs by their digits (plugin/hooks/pane.tsx `TABS`): 4 is the Profile tab. Growth stood there under the
+# id `profile` and Lessons at 5 until both went (2026-12-13), which put Settings back at 5, where it was until
+# 2026-10-05: a tour that presses a digit waits for the tab it names here, so this table follows `TABS` exactly.
+TAB_IDS = {"1": "play", "2": "review", "3": "explain", "4": "profile", "5": "settings"}
 # A deliberate mistake for the play-by-play to find: an average that is off by one.
 TOUR_FILE = "jack_tour.py"
 TOUR_TEXT = "def average(xs):\n    return sum(xs) / len(xs) + 1\n"
@@ -3827,7 +3513,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--width", type=int, default=170)
     p = add("model", cmd_model)
     p.add_argument("which", nargs="?", default="last", help="last (the default), list, or a number from the list")
-    p.add_argument("--job", help="play-by-play, explain or progress")
+    p.add_argument("--job", help="play-by-play, explain or survey")
     p.add_argument("--full", action="store_true", help="the system prompt whole")
     p = add("state", cmd_state)
     p.add_argument("path", nargs="?", help="one part of it: lease, deadlines, shown.pane.texts, pane.watch")

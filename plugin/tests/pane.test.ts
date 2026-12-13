@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Note, OutlineRow, Watch } from '../types'
 import { NO_VIEW } from '../core/explainer'
-import { currentNote, detailMarkdown, emptyPlayLine, estimatedRows, explainNotice, FOCUSED_HINT, FOCUSED_HINT_NO_ROWS, followingLine, jumpHeading, KEYBOARD_HINT, keysRowFits, nameColumns, NO_LOOK_YET, NO_NOTES, outlineName, personaLine, reviewBanner, reviewPlace, reviewRow, reviewsHeading, reviewSpots, spinFrame, stateMark, statusLine, tabBadge, tabRow, tabRows, underlineSpans, waitingLine, workingLayout } from '../hooks/pane'
+import { currentNote, detailMarkdown, emptyPlayLine, estimatedRows, explainNotice, FOCUSED_HINT, FOCUSED_HINT_NO_ROWS, followingLine, jumpHeading, KEYBOARD_HINT, keysRowFits, nameColumns, NO_LOOK_YET, NO_NOTES, outlineName, personaLine, PROFILE_HINT, reviewBanner, reviewPlace, reviewRow, reviewsHeading, reviewSpots, spinFrame, stateMark, statusLine, tabBadge, tabRow, tabRows, underlineSpans, waitingLine, workingLayout } from '../hooks/pane'
 import type { PaneView } from '../hooks/pane'
 import { paneContext } from '../core/prompts'
 import { readableReview, reviewHistory, shownReview, spotsIn, SURVEY_SUBJECT, withReviewChange } from '../core/review'
@@ -12,7 +12,6 @@ import { PANE, SESSION, sessionTest, stubSession, typed } from './kit'
 import { FLUSH_MS } from '../core/debuglog'
 
 const VIEW: PaneView = {
-  progress: { isOn: true, identity: [], records: [], busy: '', skipped: '' },
   update: '',
   mode: 'on',
   tab: 'play',
@@ -89,7 +88,7 @@ sessionTest('the pane opens on the play-by-play and switches tabs, on every surf
     expect(await ui.find({ type: 'Text', text: 'No deep review yet.' })).toBeDefined()
 
     await ui.press({ key: 'tab-profile' })
-    expect(await ui.find({ type: 'Text', text: 'Judged only on commits by me@example.com, and only on the lines they add.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: PROFILE_HINT })).toBeDefined()
 
     await ui.press({ key: 'tab-play' })
     await ui.unmount()
@@ -131,14 +130,14 @@ sessionTest('the pane says how to give it the keyboard, until it has it', async 
 })
 
 test('the tab bar is underlined under the open tab, measured as the buttons draw', () => {
-  const labels = ['Play (2)', 'Review (new)', 'Explain', 'Growth', 'Lessons', 'Settings']
+  const labels = ['Play (2)', 'Review (new)', 'Explain', 'Profile', 'Settings']
   // With its digit a button is its key, a colon, a space and its label: "1: Play (2)" is 11 wide.
   expect(underlineSpans(labels, 2, true, 0, 80)).toEqual({ before: 0, active: 11, after: 69 })
   expect(underlineSpans(labels, 2, true, 1, 80)).toEqual({ before: 13, active: 15, after: 52 })
   // Without digits (a band without the keyboard), the labels alone.
   expect(underlineSpans(labels, 1, false, 2, 60)).toEqual({ before: 22, active: 7, after: 31 })
   // A row wider than the pane leaves nothing after.
-  expect(underlineSpans(labels, 3, true, 5, 40).after).toBe(0)
+  expect(underlineSpans(labels, 3, true, 4, 40).after).toBe(0)
 })
 
 test('the status line carries a light for what the play-by-play is doing', () => {
@@ -171,25 +170,26 @@ test('a tab says what is going on behind it', async () => {
   expect(tabBadge('review', { review: { ...DONE, state: 'failed' } })).toBe(' (!)')
   expect(tabBadge('explain', { explain: { ...NO_VIEW, status: 'updating' } })).toBe(' ·')
   expect(tabBadge('explain', { explain: { ...NO_VIEW, status: 'fresh' } })).toBe('')
-  expect(tabBadge('profile', { progress: { ...VIEW.progress, busy: 'Looking at commit aaaaaaa' } })).toBe(' ·')
   expect(tabBadge('profile', VIEW)).toBe('')
 })
 
 test('the tab row keeps what the tabs say for as long as there is room, and never wraps', async () => {
   const busy = { ...VIEW, notes: [note(1), note(2)], review: { ...DONE, isUnseen: true }, explain: { ...NO_VIEW, status: 'updating' as const } }
-  expect(tabRow({ ...busy, columns: 98 })).toEqual({ labels: ['Play-by-play (2)', 'Deep review (new)', 'Explain ·', 'Growth', 'Lessons', 'Settings'], gap: 3 })
+  expect(tabRow({ ...busy, columns: 98 })).toEqual({ labels: ['Play-by-play (2)', 'Deep review (new)', 'Explain ·', 'Profile', 'Settings'], gap: 3 })
+  expect(tabRow({ ...busy, columns: 84 }).gap).toBe(3)
   // Too narrow for the full names: the short ones, still saying it.
-  expect(tabRow({ ...busy, columns: 80 })).toEqual({ labels: ['Play (2)', 'Review (new)', 'Explain ·', 'Growth', 'Lessons', 'Settings'], gap: 2 })
-  expect(tabRow({ ...busy, columns: 75 })).toEqual({ labels: ['Play (2)', 'Review (new)', 'Explain ·', 'Growth', 'Lessons', 'Settings'], gap: 1 })
+  expect(tabRow({ ...busy, columns: 83 })).toEqual({ labels: ['Play (2)', 'Review (new)', 'Explain ·', 'Profile', 'Settings'], gap: 2 })
+  expect(tabRow({ ...busy, columns: 66 })).toEqual({ labels: ['Play (2)', 'Review (new)', 'Explain ·', 'Profile', 'Settings'], gap: 1 })
   // Narrower still: the review's word is the one that asks for a look, so it is the one kept.
-  expect(tabRow({ ...busy, columns: 72 })).toEqual({ labels: ['Play', 'Review (new)', 'Explain', 'Growth', 'Lessons', 'Settings'], gap: 2 })
-  // Not even the shortest names fit a 46-column dock (Claude Code's, on the owner's 157-column terminal, 2026-10-06, where
-  // "6: Set" was cut off): two rows of three, each choosing its names and keeping its badges.
-  expect(tabRows({ ...busy, columns: 46 })).toEqual([
+  expect(tabRow({ ...busy, columns: 62 })).toEqual({ labels: ['Play', 'Review (new)', 'Explain', 'Profile', 'Settings'], gap: 2 })
+  expect(tabRow({ ...busy, columns: 57 })).toEqual({ labels: ['Play', 'Review (new)', 'Explain', 'Profile', 'Settings'], gap: 1 })
+  // Not even the shortest names fit a 40-column dock: a row of three and a row of two, each choosing its names and keeping
+  // its badges (Claude Code docked the pane at 46 columns on the owner's 157-column terminal, 2026-10-06, with six tabs then).
+  expect(tabRows({ ...busy, columns: 43 })).toEqual([
     { from: 0, labels: ['Play (2)', 'Review (new)', 'Explain ·'], gap: 2 },
-    { from: 3, labels: ['Growth', 'Lessons', 'Settings'], gap: 3 },
+    { from: 3, labels: ['Profile', 'Settings'], gap: 3 },
   ])
-  expect(tabRows({ ...busy, columns: 72 })).toEqual([{ from: 0, labels: ['Play', 'Review (new)', 'Explain', 'Growth', 'Lessons', 'Settings'], gap: 2 }])
+  expect(tabRows({ ...busy, columns: 72 })).toEqual([{ from: 0, labels: ['Play (2)', 'Review (new)', 'Explain ·', 'Profile', 'Settings'], gap: 2 }])
   // The keys row: one line where "x: minimize", the word and the hint fit, else the hint on a line of its own (a
   // 46-column dock cut it, and a 73-column one cuts the focused hint: the first ui-truth pass, 2026-10-06).
   expect(keysRowFits({ isFocused: false, columns: 73 }, true)).toBe(true)
@@ -202,16 +202,15 @@ test('the tab row keeps what the tabs say for as long as there is room, and neve
   expect(keysRowFits({ isFocused: true, columns: 77 }, true, false)).toBe(true)
   expect(keysRowFits({ isFocused: true, columns: 76 }, true, false)).toBe(false)
   expect(keysRowFits({ isFocused: false, columns: 56 }, false)).toBe(true)
-  expect(tabRow({ ...busy, columns: 67 })).toEqual({ labels: ['Play', 'Review (new)', 'Explain', 'Growth', 'Lessons', 'Settings'], gap: 1 })
   // A docked pane: the longest names give way.
-  expect(tabRow({ ...busy, columns: 64 })).toEqual({ labels: ['Play', 'Review (new)', 'Expl', 'Growth', 'Lessons', 'Set'], gap: 1 })
-  // The owner's 57-column dock (2026-10-05): not even that fit, and "Set" wrapped onto the status line. The badge shrinks to a mark.
-  expect(tabRow({ ...busy, columns: 57 })).toEqual({ labels: ['Play', 'Review*', 'Expl', 'Growth', 'Lessons', 'Set'], gap: 1 })
-  expect(tabRow({ ...busy, review: DONE, columns: 57 })).toEqual({ labels: ['Play', 'Review', 'Expl', 'Growth', 'Lessons', 'Set'], gap: 1 })
+  expect(tabRow({ ...busy, columns: 56 })).toEqual({ labels: ['Play', 'Review (new)', 'Expl', 'Profile', 'Set'], gap: 1 })
+  // The owner's 57-column dock (2026-10-05, six tabs then): "Set" wrapped onto the status line. Narrower, the badge shrinks to a mark.
+  expect(tabRow({ ...busy, columns: 48 })).toEqual({ labels: ['Play', 'Review*', 'Expl', 'Profile', 'Set'], gap: 1 })
+  expect(tabRow({ ...busy, review: DONE, columns: 48 })).toEqual({ labels: ['Play', 'Review', 'Expl', 'Profile', 'Set'], gap: 1 })
   // Every row fits its pane.
-  for (const columns of [98, 80, 75, 72, 67, 64, 57]) {
+  for (const columns of [98, 84, 83, 72, 66, 62, 57, 56, 48]) {
     const row = tabRow({ ...busy, columns })
-    expect(row.labels.reduce((sum, label) => sum + label.length + 3, 0) + row.gap * 5 <= columns).toBe(true)
+    expect(row.labels.reduce((sum, label) => sum + label.length + 3, 0) + row.gap * 4 <= columns).toBe(true)
   }
 })
 
@@ -256,7 +255,7 @@ test('the conversation is told about the review in front of the person, also whi
 })
 
 const MEAN_PY = 'def mean(xs):\n    return sum(xs) / len(xs)\n'
-const QUIET_PANE = { options: { explain: 'off', animated_persona: false, progress_report: false } } as const
+const QUIET_PANE = { options: { explain: 'off', animated_persona: false } } as const
 
 sessionTest('the last review stays readable while the next commit is reviewed', { options: { ...QUIET_PANE.options, play_by_play: 'on request' } }, async ($, on) => {
   const session = stubSession(on, { head: { 'stats.py': MEAN_PY } })
@@ -442,17 +441,18 @@ test('the "Working on" row gives its value, and then its control, a row of its o
   expect(workingLayout(23, 'say what')).toBe('three')
 })
 
-test('the tab bar falls to three rows of two, and then one tab a row, when two rows of three do not fit', () => {
+test('the tab bar falls to rows of two, and then one tab a row, when rows of three do not fit', () => {
   const review = VIEW.review
-  expect(tabRows({ columns: 46, review }).length).toBe(2)
-  // 23 columns (Claude Code's dock on the owner's 157-column terminal, 2026-10-06): two rows of three cut "3:" and "6:" off.
+  expect(tabRows({ columns: 43, review }).length).toBe(1)
+  expect(tabRows({ columns: 42, review }).length).toBe(2)
+  // 23 columns (Claude Code's dock on the owner's 157-column terminal, 2026-10-06): rows of three cut "3:" off.
   const three = tabRows({ columns: 23, review })
   expect(three.map(row => row.from)).toEqual([0, 2, 4])
   // Each row chooses its own names: two of them fit their full names.
-  expect(three.map(row => row.labels.join(' '))).toEqual(['Play Review', 'Explain Growth', 'Lessons Settings'])
-  const six = tabRows({ columns: 12, review })
-  expect(six.length).toBe(6)
-  expect(six[0]?.labels).toEqual(['Play'])
+  expect(three.map(row => row.labels.join(' '))).toEqual(['Play Review', 'Explain Profile', 'Settings'])
+  const five = tabRows({ columns: 12, review })
+  expect(five.length).toBe(5)
+  expect(five[0]?.labels).toEqual(['Play'])
 })
 
 test('the Explain area is about as tall as its text wraps to', () => {

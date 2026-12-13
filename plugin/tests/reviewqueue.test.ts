@@ -13,7 +13,6 @@ import {
   isSpent,
   MAX_ATTEMPTS,
   MAX_WAIT_MS,
-  nextToAssess,
   nextToReview,
   parseQueue,
   PLAN_HELD,
@@ -37,7 +36,7 @@ const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
 const C = 'c'.repeat(40)
 const D = 'd'.repeat(40)
-const BOTH = { wantsReview: true, wantsAssessment: true }
+const REVIEWS = { wantsReview: true }
 
 const queueOf = (...hashes: string[]): ReviewQueue => hashes.reduce((queue, hash, index) => withCommit(queue, { hash, title: `Commit ${index + 1}` }, 1000 * (index + 1)), EMPTY_QUEUE)
 
@@ -67,27 +66,20 @@ test('a commit that has waited a day is let go', async () => {
   expect(current(queue, 2000 + MAX_WAIT_MS).commits).toEqual([])
 })
 
-test('the oldest commit is reviewed first, and the look at progress follows each review', async () => {
+test('the oldest commit is reviewed first, and a reviewed commit needs nothing more', async () => {
   const queue = queueOf(A, B)
-  expect(nextToReview(queue, BOTH)?.hash).toBe(A)
-  // Nothing is looked at for progress before its review is done with.
-  expect(nextToAssess(queue, BOTH)).toBe(null)
+  expect(nextToReview(queue, REVIEWS)?.hash).toBe(A)
+  expect(settledIn(queue, REVIEWS)).toEqual([])
 
   const one = reviewed(queue, A)
-  expect(nextToReview(one, BOTH)?.hash).toBe(B)
-  expect(nextToAssess(one, BOTH)?.hash).toBe(A)
-  expect(settledIn(one, BOTH)).toEqual([])
-
-  // With the progress report off, a reviewed commit needs nothing more.
-  expect(nextToAssess(one, { wantsReview: true, wantsAssessment: false })).toBe(null)
-  expect(settledIn(one, { wantsReview: true, wantsAssessment: false })).toEqual([A])
-  // With reviews off, a commit goes straight to the look at progress.
-  expect(nextToReview(queue, { wantsReview: false, wantsAssessment: true })).toBe(null)
-  expect(nextToAssess(queue, { wantsReview: false, wantsAssessment: true })?.hash).toBe(A)
-  expect(settledIn(queue, { wantsReview: false, wantsAssessment: false })).toEqual([A, B])
+  expect(nextToReview(one, REVIEWS)?.hash).toBe(B)
+  expect(settledIn(one, REVIEWS)).toEqual([A])
+  // With reviews off, no commit needs anything.
+  expect(nextToReview(queue, { wantsReview: false })).toBe(null)
+  expect(settledIn(queue, { wantsReview: false })).toEqual([A, B])
 })
 
-test('a stage is tried three times, each wait twice the last, and moving on starts the count again', async () => {
+test('a review is tried three times, each wait twice the last, and a reviewed commit starts the count again', async () => {
   let queue = queueOf(A)
   expect([1, 2, 3].map(retryMs)).toEqual([60_000, 120_000, 240_000])
   for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
@@ -134,8 +126,7 @@ const MEAN = 'def mean(xs):\n    return sum(xs) / len(xs)\n'
 const TOTAL = `${MEAN}\n\ndef total(xs):\n    result = sum(xs)\n    return result\n`
 const QUEUE = `projects/${projectId(ROOT)}/queue.json`
 const QUIET = { play_by_play: 'on request', explain: 'off', animated_persona: false } as const
-/** A session with the look at progress off, so that a test is about the review alone. */
-const REVIEW_ONLY = { options: { ...QUIET, progress_report: false } } as const
+const REVIEW_ONLY = { options: QUIET } as const
 
 async function start($: Engine, session: Session): Promise<void> {
   await $.session.start(SESSION)
@@ -274,10 +265,9 @@ sessionTest("another subagent's API error is not the deep review's", REVIEW_ONLY
   expect(session.spawned.length).toBe(1)
 })
 
-sessionTest('a review that fails for no known reason is tried three times, and the commit still counts toward progress', { options: QUIET }, async ($, on) => {
+sessionTest('a review that fails for no known reason is tried three times, and then the commit is let go', { options: QUIET }, async ($, on) => {
   const session = stubSession(on, { head: { 'stats.py': MEAN } })
   await start($, session)
-  const before = session.assessments.length
   await commit(session, 'Add total', TOTAL)
 
   await $.turn.complete(session.finish(1, '', 'error'))
@@ -293,8 +283,6 @@ sessionTest('a review that fails for no known reason is tried three times, and t
   await session.clock.advance(VERDICT_MS + 120_000)
   await session.clock.settle()
   expect(session.spawned.length).toBe(3)
-  // Nothing has been made of the commit for the person's progress while its review may still come.
-  expect(session.assessments.length).toBe(before)
 
   await $.turn.complete(session.finish(3, '', 'error'))
   await session.clock.advance(VERDICT_MS)
@@ -302,7 +290,6 @@ sessionTest('a review that fails for no known reason is tried three times, and t
   expect(await reviewTab($, 'did not finish: error. Press r to run it again.')).toBe(true)
   await session.clock.advance(900_000)
   expect(session.spawned.length).toBe(3)
-  expect(session.assessments.length).toBe(before + 1)
   expect(waitingIn(session)).toEqual([])
 })
 
@@ -430,43 +417,6 @@ sessionTest('a review that answers with nothing is one try, and asking for it ag
   expect(session.spawned[1]?.prompt).toMatch('Add a comment')
 })
 
-sessionTest('a look at progress that Claude does not answer is no try, and runs again when Claude may be back', { options: { ...QUIET, deep_review_after_commit: false } }, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN } })
-  await start($, session)
-  const before = session.assessments.length
-  session.failing.push('progress:overloaded')
-  const hash = await commit(session, 'Add total', TOTAL)
-  await session.clock.settle()
-  expect(session.assessments.length).toBe(before + 1)
-  expect(waitingIn(session)).toEqual([hash])
-  expect(attemptsIn(session)).toEqual([0])
-
-  // The wait after one failure is half a minute at most.
-  await session.clock.advance(30_000)
-  await session.clock.settle()
-  expect(session.assessments.length).toBe(before + 2)
-  expect(waitingIn(session)).toEqual([])
-})
-
-sessionTest('a look at progress that comes back empty is tried again a minute later', { options: { ...QUIET, deep_review_after_commit: false } }, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN } })
-  await start($, session)
-  const before = session.assessments.length
-  session.failing.push('progress:empty')
-  const hash = await commit(session, 'Add total', TOTAL)
-  await session.clock.settle()
-  expect(session.assessments.length).toBe(before + 1)
-  expect(waitingIn(session)).toEqual([hash])
-  expect(attemptsIn(session)).toEqual([1])
-
-  await session.clock.advance(57_000)
-  expect(session.assessments.length).toBe(before + 1)
-  await session.clock.advance(3000)
-  await session.clock.settle()
-  expect(session.assessments.length).toBe(before + 2)
-  expect(waitingIn(session)).toEqual([])
-})
-
 sessionTest('paused, a waiting commit waits, and resuming takes it up', REVIEW_ONLY, async ($, on) => {
   const left = { hash: commitHash(1), title: 'Start', at: 0, isReviewed: false, attempts: 0 }
   const session = stubSession(on, { head: { 'stats.py': MEAN }, data: { [QUEUE]: { v: 1, commits: [left] } } })
@@ -483,17 +433,3 @@ sessionTest('paused, a waiting commit waits, and resuming takes it up', REVIEW_O
   expect(session.spawned.length).toBe(1)
 })
 
-sessionTest('switching off while a commit is assessed leaves it waiting for the next time', { options: { ...QUIET, deep_review_after_commit: false } }, async ($, on) => {
-  const session = stubSession(on, { head: { 'stats.py': MEAN } })
-  await start($, session)
-  session.stall('progress')
-  const hash = await commit(session, 'Add a total', TOTAL)
-  await session.clock.settle()
-  expect(session.assessments.length).toBe(1)
-  expect(waitingIn(session)).toEqual([hash])
-
-  await $.command.run(typed('backseat', 'off'))
-  session.release()
-  await session.clock.settle()
-  expect(waitingIn(session)).toEqual([hash])
-})

@@ -1,6 +1,6 @@
 import type { Elements, RenderChildren } from 'claude-code'
 
-import type { ExplainView, IssuesState, LessonsView, LessonView, Mode, Note, OutlineRow, Profile, Profiles, ProgressRecord, ProgressView, Review, ReviewText, SettingRow, Speech, Tab, Watch, Working } from '../types'
+import type { ExplainView, IssuesState, Mode, Note, OutlineRow, Profile, Profiles, Review, ReviewText, SettingRow, Speech, Tab, Watch, Working } from '../types'
 import { bubbleColumn, bubbleWidth, isTalking, poseOf, saidSoFar, wordsSaid } from '../core/avatar'
 import type { Avatar } from '../core/avatar'
 import { artShape, characterArt } from './character'
@@ -9,10 +9,6 @@ import type { Backdrop } from '../core/sprite'
 import { languageName } from '../core/languages'
 import { isProblem, sortNotes } from '../core/notes'
 import { ANSWER_LABELS, explained, GENERAL, recurring } from '../core/profiles'
-import { encouragementLine, growthCounts, growthHeadline, growthLadder, growthMeterLabel, helpLine, improvedLine, raiseLine, rungWord, workOnLine } from '../core/growth'
-import type { Growth, GrowthBand } from '../core/growth'
-import { lessonLanguage, lessonProgress } from '../core/lessons'
-import { lately, levelPhrase, verdictCounts } from '../core/progress'
 import { AUDIT_SUBJECT, readableReview, reviewHistory, shownReview, spotsIn, SURVEY_SUBJECT } from '../core/review'
 import { DEFAULT_PERSONA } from '../core/settings'
 import { dayTime } from '../core/clock'
@@ -46,11 +42,6 @@ export type PaneView = {
   explain: ExplainView
   /** What they are working on: what they said, what a look made of it, and where their activity is. */
   working: Working
-  progress: ProgressView
-  /** Growth in each language in play that has a record, worked out for the Growth tab. Empty on the other tabs. */
-  growth?: readonly { language: string; growth: Growth }[]
-  /** The Lessons tab: the paths, where they are in each, and the one opened. */
-  lessons?: LessonsView
   /** What to say about a newer release, or ''. */
   update: string
   /** True while the pane has the keyboard, which is when its keys work. */
@@ -105,12 +96,6 @@ export type PaneActions = {
   onRowStep?: (step: 1 | -1, rows: readonly string[], current: string) => void
   /** Change one of the plugin's `/config` rows to the value picked. */
   onSetting: (row: SettingRow, value: string) => void
-  /** Open a path in the Lessons tab, or go back to the list with null. */
-  onLessonOpen?: (id: string | null) => void
-  /** Start the next step of a path: it is taught in the conversation. */
-  onLessonStart?: (id: string) => void
-  /** They did the next step of a path, by their word. */
-  onLessonDone?: (id: string) => void
   /** Deep review: show an older review (1) or a newer one (-1). */
   onReviewStep?: (step: 1 | -1) => void
   /** Open a place a review or a note names in the Explain tab. */
@@ -149,14 +134,16 @@ const TABS: readonly { tab: Tab; label: string; short: string; tiny: string; hot
   { tab: 'play', label: 'Play-by-play', short: 'Play', tiny: 'Play', hotkey: '1' },
   { tab: 'review', label: 'Deep review', short: 'Review', tiny: 'Review', hotkey: '2' },
   { tab: 'explain', label: 'Explain', short: 'Explain', tiny: 'Expl', hotkey: '3' },
-  // Still `profile` inside: the tab grew from the Profile tab, then the Progress tab, and its key is what tests and muscle memory press.
-  { tab: 'profile', label: 'Growth', short: 'Growth', tiny: 'Growth', hotkey: '4' },
-  { tab: 'lessons', label: 'Lessons', short: 'Lessons', tiny: 'Lessons', hotkey: '5' },
-  { tab: 'settings', label: 'Settings', short: 'Settings', tiny: 'Set', hotkey: '6' },
+  // What is on record about them: their answers and what they muted. Growth until 2026-12-13, Profile before that.
+  { tab: 'profile', label: 'Profile', short: 'Profile', tiny: 'Profile', hotkey: '4' },
+  { tab: 'settings', label: 'Settings', short: 'Settings', tiny: 'Set', hotkey: '5' },
 ]
 
+/** Every tab there is, in order. */
+export const TAB_IDS: readonly Tab[] = TABS.map(entry => entry.tab)
+
 const NEW = ' (new)'
-/** Something is under way behind the tab: a review, a lookup, an assessment. */
+/** Something is under way behind the tab: a review, a lookup. */
 /** Something behind the tab did not go to plan and waits to be looked at. */
 const TROUBLE = ' (!)'
 
@@ -170,10 +157,10 @@ export function spinFrame(spin: number | undefined): string {
 
 /**
  * What a tab says about what is behind it, after its name: how many notes
- * are open, that a review is new, running or stuck, that Explain or Progress
- * is at work. '' when there is nothing to say.
+ * are open, that a review is new, running or stuck, that Explain is at
+ * work. '' when there is nothing to say.
  */
-export function tabBadge(tab: Tab, view: Partial<Pick<PaneView, 'notes' | 'review' | 'explain' | 'progress' | 'spin' | 'issues'>>): string {
+export function tabBadge(tab: Tab, view: Partial<Pick<PaneView, 'notes' | 'review' | 'explain' | 'spin' | 'issues'>>): string {
   // The spinner stands bare after the name (owner, 2026-10-06: "it should not be parenth'd"); the other badges keep their parentheses.
   const busy = ` ${spinFrame(view.spin)}`
   if (tab === 'play') return view.notes === undefined || view.notes.length === 0 ? '' : ` (${view.notes.length})`
@@ -189,9 +176,8 @@ export function tabBadge(tab: Tab, view: Partial<Pick<PaneView, 'notes' | 'revie
     return serious > 0 ? ` (${serious})` : ''
   }
   if (tab === 'explain') return view.explain?.status === 'updating' ? busy : ''
-  if (tab === 'settings' || tab === 'lessons') return ''
 
-  return view.progress !== undefined && view.progress.busy !== '' ? busy : ''
+  return ''
 }
 
 /**
@@ -201,7 +187,7 @@ export function tabBadge(tab: Tab, view: Partial<Pick<PaneView, 'notes' | 'revie
  * for as long as the row has room for it.
  */
 export function tabRow(
-  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'progress' | 'spin' | 'issues'>>,
+  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'spin' | 'issues'>>,
 ): { labels: string[]; gap: number } {
   return labelsFor(view, TABS)
 }
@@ -213,7 +199,7 @@ function rowFits(labels: readonly string[], gap: number, columns: number): boole
 
 /** `tabRow`'s choice of names, for the tabs given: all of them, or one row of them. */
 function labelsFor(
-  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'progress' | 'spin' | 'issues'>>,
+  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'spin' | 'issues'>>,
   entries: readonly (typeof TABS)[number][],
 ): { labels: string[]; gap: number } {
   const fits = (labels: readonly string[], gap: number): boolean => rowFits(labels, gap, view.columns)
@@ -248,7 +234,7 @@ export type TabRowView = { from: number; labels: string[]; gap: number }
  * by itself, so the badges come back.
  */
 export function tabRows(
-  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'progress' | 'spin' | 'issues'>>,
+  view: Pick<PaneView, 'columns' | 'review'> & Partial<Pick<PaneView, 'notes' | 'explain' | 'spin' | 'issues'>>,
 ): TabRowView[] {
   const one = tabRow(view)
   if (rowFits(one.labels, one.gap, view.columns)) return [{ from: 0, ...one }]
@@ -268,10 +254,10 @@ export function tabRows(
 export const KEYBOARD_HINT = 'Click here or press Ctrl+X Tab to use the keys.'
 
 /** Shown while the pane has the keyboard: how it is driven. */
-export const FOCUSED_HINT = '1–6 tabs · j k move · Enter presses · ↑↓ PgUp PgDn scroll · Esc back to the prompt.'
+export const FOCUSED_HINT = '1–5 tabs · j k move · Enter presses · ↑↓ PgUp PgDn scroll · Esc back to the prompt.'
 
 /** The same on a tab with no row to walk, where j and k are not offered (the nineteenth ui-truth pass, 2026-10-07: the hint promised them on Growth). */
-export const FOCUSED_HINT_NO_ROWS = '1–6 tabs · ↑↓ PgUp PgDn scroll · Esc back to the prompt.'
+export const FOCUSED_HINT_NO_ROWS = '1–5 tabs · ↑↓ PgUp PgDn scroll · Esc back to the prompt.'
 
 /** The hint for where the keyboard is: how the pane is driven while it has it, with j and k only where the tab offers them. */
 function keysHint(view: Pick<PaneView, 'isFocused'>, canWalk: boolean): string {
@@ -286,7 +272,7 @@ function keysHint(view: Pick<PaneView, 'isFocused'>, canWalk: boolean): string {
  * a control with a key reads `k: label`, one without reads `[ label ]`, a row
  * of a list reads `▸ …` (`❯ …` the one the keys act on). Keys move through
  * a tab, not Tab (owner, 2026-10-07: "rely solely on 1-6 for the upper tabs,
- * and j/k for up and down of the menus below"): 1–6 open a tab, j and k put
+ * and j/k for up and down of the menus below"; six tabs then): 1–5 open a tab, j and k put
  * the focus ring on the next row or the previous one of whatever list the tab
  * draws (`rowKeysOf`: every button without a key), Enter presses the row it is
  * on, and the arrows and the page keys scroll. Every tab's keyed
@@ -1291,102 +1277,8 @@ function hasRecord(profile: Profile): boolean {
   )
 }
 
-/** Whose commits count, in a line: the first thing to check when a level looks wrong. */
-export function identityLine(progress: ProgressView): string {
-  if (!progress.isOn) return 'The progress report is switched off. Its setting is in /config.'
-  if (progress.identity.length === 0) return 'Git has no user.email here, so no commit can be confirmed as yours and nothing is scored.'
-
-  return `Judged only on commits by ${progress.identity.join(' or ')}, and only on the lines they add.`
-}
-
-/** A heading and its lines, or nothing when there are none. */
-function listOf({ Box, Text }: Kit, heading: string, lines: readonly string[]) {
-  if (lines.length === 0) return null
-
-  return (
-    <Box flexDirection="column">
-      <Text dimColor>{heading}</Text>
-      {lines.map(line => (
-        <Text>{`- ${line}`}</Text>
-      ))}
-    </Box>
-  )
-}
-
-/** How many cells the growth bar has. With the level before it and the label after, it fits a 57-column dock. */
-
-/** The bar's colour at each band: a health bar, red when the way to the next level has barely begun, green when it is nearly there. Orange has no terminal name. */
-const BAND_COLORS: Record<GrowthBand, string> = { red: 'red', orange: '#ff8700', yellow: 'yellow', green: 'green' }
-
-/**
- * The headline as a ladder (owner, 2026-10-05: "beginner | junior | senior | Gandalf, why not make some humor"): a
- * nickname over each rung, the rungs passed full, the current one filling toward the next in the band's color, the
- * rungs ahead empty, and the honest level word under each. Before a level, the plain headline.
- */
-function growthBar(kit: Kit, growth: Growth, isProvisional: boolean, columns: number) {
-  const { Box, Text } = kit
-  const ladder = growthLadder(growth, columns)
-  if (ladder === null) return <Text bold>{growthHeadline(growth)}</Text>
-
-  return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" columnGap={1}>
-        {ladder.rungs.map(rung => (
-          <Text bold={rung.state === 'current'} dimColor={rung.state !== 'current'}>
-            {rungWord(rung.nick, ladder.width)}
-          </Text>
-        ))}
-      </Box>
-      <Box flexDirection="row" columnGap={1}>
-        {ladder.rungs.map(rung => (
-          <Box flexDirection="row">
-            <Text dimColor>[</Text>
-            {rung.filled > 0 && <Text color={rung.state === 'passed' ? 'green' : BAND_COLORS[ladder.band]}>{'█'.repeat(rung.filled)}</Text>}
-            {rung.empty > 0 && <Text dimColor>{'░'.repeat(rung.empty)}</Text>}
-            <Text dimColor>]</Text>
-          </Box>
-        ))}
-      </Box>
-      <Box flexDirection="row" columnGap={1}>
-        {ladder.rungs.map(rung => (
-          <Text bold={rung.state === 'current'} dimColor={rung.state !== 'current'}>
-            {rungWord(rung.level, ladder.width)}
-          </Text>
-        ))}
-      </Box>
-      <Text dimColor>{`${growthMeterLabel(growth)}${isProvisional ? ' · provisional' : ''}`}</Text>
-    </Box>
-  )
-}
-
-/** One language's growth, as the tab shows it: the score, what to work on, where they needed help, what would raise it, what improved. */
-function growthSection(kit: Kit, record: ProgressRecord, growth: Growth | undefined, columns: number) {
-  const { Box, Text } = kit
-  const { report } = record
-  const recent = lately(record, 3)
-  // A plain fact about what improved first. The model's own line only when there is none: it is kept apart from the level.
-  const fact = growth === undefined ? '' : encouragementLine(growth)
-  const encouragement = fact !== '' ? fact : (report?.encouragement ?? '')
-
-  return (
-    <Box flexDirection="column">
-      {growth !== undefined && growthBar(kit, growth, record.isProvisional, columns)}
-      {growth !== undefined && <Text dimColor>{growthCounts(growth, verdictCounts(record))}</Text>}
-      <Text dimColor>{`From your commits alone: ${levelPhrase(record).replace(/^no level yet: /, 'not placed yet, ')}`}</Text>
-      {record.level !== null && report !== null && report.why !== '' && <Text>{report.why}</Text>}
-      {growth !== undefined && listOf(kit, 'Work on', growth.workOn.map(workOnLine))}
-      {growth !== undefined && listOf(kit, 'Needed help with', growth.neededHelp.map(helpLine))}
-      {growth !== undefined && listOf(kit, 'To raise your score', growth.toRaise.map(raiseLine))}
-      {record.level !== null && report !== null && report.next !== '' && <Text>{`Next level: ${report.next}`}</Text>}
-      {growth !== undefined && listOf(kit, 'Improved', growth.improved.map(improvedLine))}
-      {recent.length > 0 && <Text dimColor>Lately</Text>}
-      {recent.map(line => (
-        <Text dimColor>{`- ${line}`}</Text>
-      ))}
-      {encouragement !== '' && <Text>{encouragement}</Text>}
-    </Box>
-  )
-}
+/** What the Profile tab says first: what it holds, and that the reviewers read it. */
+export const PROFILE_HINT = 'What the tutor knows about you: your answers and what you muted. Every note and review is pitched to it, in every project.'
 
 function profileTab(kit: Kit, view: PaneView, actions: PaneActions) {
   const { Box, Text, Button } = kit
@@ -1395,23 +1287,18 @@ function profileTab(kit: Kit, view: PaneView, actions: PaneActions) {
 
     return profile === undefined ? [] : [{ subject, profile }]
   })
-  const { progress } = view
 
   return (
     <Box flexDirection="column">
-      <Text dimColor>{identityLine(progress)}</Text>
-      {progress.busy !== '' && <Text dimColor>{progress.busy}</Text>}
-      {progress.skipped !== '' && <Text dimColor>{progress.skipped}</Text>}
+      <Text dimColor>{PROFILE_HINT}</Text>
       <Text> </Text>
       {subjects.map(({ subject, profile }) => {
         const themes = recurring(profile)
         const covered = explained(profile)
-        const record = progress.records.find(candidate => candidate.language === subject)
 
         return (
           <Box flexDirection="column">
             <Text bold>{languageName(subject)}</Text>
-            {progress.isOn && record !== undefined && growthSection(kit, record, view.growth?.find(entry => entry.language === subject)?.growth, view.columns)}
             {Object.entries(profile.answers).map(([id, answer]) => (
               <Text dimColor>{`${ANSWER_LABELS[id] ?? id}: ${answer}`}</Text>
             ))}
@@ -1421,9 +1308,8 @@ function profileTab(kit: Kit, view: PaneView, actions: PaneActions) {
                 <Button key={`unhush-${subject}-${hush.topic}`} label="unmute" onPress={() => actions.onUnhush(subject, hush.topic)} />
               </Box>
             ))}
-            {/* With a record, the growth section says these under "Needed help with" and "Work on". */}
-            {!(progress.isOn && record !== undefined) && covered.length > 0 && <Text dimColor>{`Explained so far: ${covered.join(', ')}`}</Text>}
-            {!(progress.isOn && record !== undefined) && themes.length > 0 && (
+            {covered.length > 0 && <Text dimColor>{`Explained so far: ${covered.join(', ')}`}</Text>}
+            {themes.length > 0 && (
               <Text dimColor>{`Keeps coming back: ${themes.map(theme => `${theme.topic} (${theme.times})`).join(', ')}`}</Text>
             )}
             {Object.keys(profile.answers).length === 0 && <Text dimColor>No answers yet.</Text>}
@@ -1436,110 +1322,11 @@ function profileTab(kit: Kit, view: PaneView, actions: PaneActions) {
   )
 }
 
-/** The Growth tab's control: the first-run questions, again or for the first time. */
+/** The Profile tab's control: the first-run questions, again or for the first time. */
 function profileControls({ Button }: Pick<Kit, 'Button'>, view: PaneView, actions: PaneActions): RenderChildren[] {
   const hasAnswers = [...view.profiles.languages, GENERAL].some(subject => Object.keys(view.profiles.subjects[subject]?.answers ?? {}).length > 0)
 
   return [<Button key="questions" label={hasAnswers ? 'answer the questions again' : 'answer a few questions'} hotkey="q" plain onPress={() => actions.onQuestions()} />]
-}
-
-/** What the Lessons tab says above the list. */
-export const LESSONS_HINT = 'Learning paths, done in your own code. Click one, or move to it with j and k and press Enter; s then starts its next step in the conversation. Skipping them costs nothing.'
-
-/** What it says when the plugin has none. */
-export const NO_LESSONS = 'No lessons are installed. A path is a markdown file in the plugin\'s lessons folder.'
-
-/** A step's mark: done with the tutor, done by their word, started, the next one, or not yet. */
-function stepMark(state: string, isNext: boolean): string {
-  if (state === 'checked') return '✓'
-  if (state === 'done') return '✓'
-  // Not `▸`, which marks a row to press: the step is started with `s` (the nineteenth ui-truth pass, 2026-10-07).
-  if (isNext) return '→'
-
-  return ' '
-}
-
-/** One path opened: its steps, and what can be done with it. */
-function lessonDetail({ Box, Text }: Kit, lesson: LessonView) {
-  const next = lesson.steps[lesson.next]
-
-  return (
-    <Box flexDirection="column">
-      <Text bold>{lesson.title}</Text>
-      <Text dimColor>{`${lessonLanguage(lesson.language)}, ${lesson.level}. ${lessonProgress(lesson)}.`}</Text>
-      {lesson.summary !== '' && <Text>{lesson.summary}</Text>}
-      <Text> </Text>
-      {lesson.steps.map((step, index) => (
-        <Text dimColor={step.state === 'checked' || step.state === 'done'}>
-          {`${stepMark(step.state, index === lesson.next)} ${index + 1}. ${step.title}${step.state === 'done' ? ' (your word)' : ''}${step.helped > 0 ? ' (needed help)' : ''}`}
-        </Text>
-      ))}
-      {next === undefined && <Text dimColor>Every step is done.</Text>}
-    </Box>
-  )
-}
-
-/** The path opened, if one is. */
-function openedLesson(view: PaneView): LessonView | undefined {
-  const lessons = view.lessons ?? { paths: [], selected: null, problems: [] }
-
-  return lessons.paths.find(lesson => lesson.id === lessons.selected)
-}
-
-/** The Lessons tab's controls, in a path: its next step, started or done by their word, and the way back. The list has none: its rows are the paths. */
-function lessonControls({ Button }: Pick<Kit, 'Button'>, view: PaneView, actions: PaneActions): RenderChildren[] {
-  const lesson = openedLesson(view)
-  if (lesson === undefined) return []
-  const next = lesson.steps[lesson.next]
-
-  return [
-    next !== undefined && (
-      <Button
-        key="lesson-start"
-        label={next.state === 'started' ? `continue step ${lesson.next + 1}` : `start step ${lesson.next + 1}`}
-        hotkey="s"
-        plain
-        onPress={() => actions.onLessonStart?.(lesson.id)}
-      />
-    ),
-    next !== undefined && <Button key="lesson-done" label={`I did step ${lesson.next + 1}`} hotkey="c" plain onPress={() => actions.onLessonDone?.(lesson.id)} />,
-    <Button key="lesson-back" label="all lessons" hotkey="b" plain onPress={() => actions.onLessonOpen?.(null)} />,
-  ]
-}
-
-/** The Lessons tab: the paths, by language, or the one opened. */
-function lessonsTab(kit: Kit, view: PaneView, actions: PaneActions) {
-  const { Box, Text, Button } = kit
-  const lessons = view.lessons ?? { paths: [], selected: null, problems: [] }
-  const opened = openedLesson(view)
-  if (opened !== undefined) return lessonDetail(kit, opened)
-  const languages = [...new Set(lessons.paths.map(lesson => lesson.language))]
-
-  return (
-    <Box flexDirection="column">
-      <Text dimColor>{lessons.paths.length === 0 ? NO_LESSONS : LESSONS_HINT}</Text>
-      {languages.map(language => (
-        <Box flexDirection="column">
-          <Text> </Text>
-          <Text bold>{lessonLanguage(language)}</Text>
-          {lessons.paths
-            .filter(lesson => lesson.language === language)
-            .map(lesson => (
-              <Button
-                key={`lesson-${lesson.id}`}
-                label={`▸ ${lesson.title} · ${lesson.level} · ${lessonProgress(lesson)}`}
-                plain
-                onPress={() => actions.onLessonOpen?.(lesson.id)}
-              />
-            ))}
-        </Box>
-      ))}
-      {lessons.problems.length > 0 && <Text> </Text>}
-      {lessons.problems.map(problem => (
-        <Text dimColor>{`Not a lesson: ${problem}`}</Text>
-      ))}
-    </Box>
-  )
 }
 
 /** The tab's own contents, under the parts every tab shares. */
@@ -1548,7 +1335,6 @@ function tabBody(kit: Kit, view: PaneView, actions: PaneActions) {
   if (view.tab === 'review') return deepReview(kit, view, actions)
   if (view.tab === 'explain') return explainTab(kit, view, actions)
   if (view.tab === 'settings') return settingsTab(kit, view, actions)
-  if (view.tab === 'lessons') return lessonsTab(kit, view, actions)
 
   return profileTab(kit, view, actions)
 }
@@ -1562,7 +1348,6 @@ function tabControls(kit: Kit, view: PaneView, actions: PaneActions): RenderChil
   if (view.tab === 'play') return playControls(kit, view, actions)
   if (view.tab === 'review') return reviewControls(kit, view, actions)
   if (view.tab === 'explain') return explainControls(kit, view, actions)
-  if (view.tab === 'lessons') return lessonControls(kit, view, actions)
   if (view.tab === 'settings') return []
 
   return profileControls(kit, view, actions)
@@ -1784,7 +1569,7 @@ export const STRIP_HINT = 'minimized · restore: click, or Ctrl+X Tab then Enter
  */
 export function renderMinimized(
   { Box, Text, Button }: Pick<Kit, 'Box' | 'Text' | 'Button'>,
-  view: Partial<Pick<PaneView, 'notes' | 'review' | 'explain' | 'progress' | 'spin' | 'issues'>>,
+  view: Partial<Pick<PaneView, 'notes' | 'review' | 'explain' | 'spin' | 'issues'>>,
   actions: { onRestore: (tab: Tab | null) => void },
 ) {
   return (
