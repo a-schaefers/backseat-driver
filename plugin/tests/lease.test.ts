@@ -67,7 +67,7 @@ type Engine = Parameters<TestBody>[0]
 
 const MEAN = 'def mean(xs):\n    return sum(xs) / len(xs)\n'
 const LEASE = `projects/${projectId(ROOT)}/lease.json`
-const QUIET = { options: { play_by_play: 'on request', explain: 'off', animated_persona: false, progress_report: false } } as const
+const QUIET = { options: { play_by_play: 'on request', explain: 'off', animated_persona: false } } as const
 
 async function start($: Engine, session: Session): Promise<void> {
   await $.session.start(SESSION)
@@ -186,7 +186,7 @@ sessionTest('/clear gives the session another id, and it goes on driving', QUIET
   expect(await statusLine($, 'On. Looking only when you ask.')).toBe(true)
 })
 
-sessionTest('a hush made in another session takes its note out of this one, and the reviewers are told', { options: { explain: 'off', animated_persona: false, progress_report: false } }, async ($, on) => {
+sessionTest('a hush made in another session takes its note out of this one, and the reviewers are told', { options: { explain: 'off', animated_persona: false } }, async ($, on) => {
   const session = stubSession(on, { head: { 'stats.py': MEAN } })
   session.reply({ resolved: [], notes: [{ file: 'stats.py', line: 1, kind: 'idiom', topic: 'type-hints', note: 'No type hints.' }] })
   await start($, session)

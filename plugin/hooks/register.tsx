@@ -10,7 +10,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ModelCompleteRequest, ModelCompleteResult, PluginOptions, Register, Timer, UiFocusResult, UiOpenResult } from 'claude-code'
 
-import type { ExplainView, Hush, IssuesState, LessonsView, Mode, Note, Profile, Profiles, ProgressRecord, ProgressView, Review, ReviewText, SettingRow, Speech, Spot, Tab, Watch, Working } from '../types'
+import type { ExplainView, Hush, IssuesState, Mode, Note, Profile, Profiles, Review, ReviewText, SettingRow, Speech, Spot, Tab, Watch, Working } from '../types'
 import { avatarFor, BLINK_MS, BLINK_SHUT_MS, closingLine, finished, isTalking, lineAtReload, nextTick, SILENT, speech, SURVEY_LINE, TALK_MS } from '../core/avatar'
 import { backdropOf } from '../core/sprite'
 import type { Backdrop } from '../core/sprite'
@@ -24,7 +24,6 @@ import {
   isRemovable,
   journalPath,
   leasePath,
-  lessonsDir,
   sessionsPath,
   lockRepoPath,
   MARKER,
@@ -97,7 +96,6 @@ import {
   reviewFailed as failReview,
   reviewVerdict as verdictOnReview,
   reviewWatchdog as watchReview,
-  settleAssessment as settleAssessmentOf,
   withReviewSlot as holdReviewSlot,
 } from '../core/reviewing'
 import type { ReviewPorts, ReviewState } from '../core/reviewing'
@@ -122,29 +120,6 @@ import {
   versionText,
 } from '../core/update'
 import type { Install } from '../core/update'
-import {
-  emptyRecord,
-  progressText,
-  recordText,
-  verdictCounts,
-} from '../core/progress'
-import { growthOf, growthText } from '../core/growth'
-import type { Growth } from '../core/growth'
-import { freshLearningState, lessonTool as lessonToolOf, lessonViews, loadLessons as loadLessonsOf, markDone as markDoneOf, selectLesson as selectLessonOf, showLessons as showLessonsOf, startStep as startStepOf } from '../core/learning'
-import type { LearningPorts, LearningState } from '../core/learning'
-import {
-  assessCommit as assessCommitOf,
-  freshProgressState,
-  loadRecord as loadRecordOf,
-  noteWatched as noteWatchedOf,
-  placeFirst as placeFirstOf,
-  queueProgress as queueProgressWork,
-  setUpProgress as setUpProgressOf,
-  showProgress as showProgressOf,
-  explainUnassessed as explainUnassessedOf,
-  releaseSkipped as releaseSkippedOf,
-} from '../core/progressing'
-import type { ProgressPorts, ProgressState } from '../core/progressing'
 import { helpText, isModeRequest, parseRequest, REPOSITORY_APPEARED, SETTINGS_OFF, transition } from '../core/mode'
 import { isNoiseFile, noiseRoot, VENDORED_BYTES } from '../core/noise'
 import { isLookDue, playOf, wakeAt } from '../core/play'
@@ -160,6 +135,7 @@ import {
   renderPane,
   reviewSchedule,
   steppedNote,
+  TAB_IDS,
 } from './pane'
 import type { Kit, PaneView } from './pane'
 import {
@@ -252,7 +228,6 @@ import {
   failedText,
   heldText,
   isSpent,
-  nextToAssess,
   nextToReview,
   parseQueue,
   retryMs,
@@ -265,7 +240,7 @@ import {
   withCommit,
   withoutCommit,
 } from '../core/reviewqueue'
-import type { ReviewQueue, Waiting } from '../core/reviewqueue'
+import type { ReviewQueue } from '../core/reviewqueue'
 import {
   catchUp,
   changedFields,
@@ -339,10 +314,6 @@ const watchAtom = atom({ plugin: 'backseat-driver', key: 'watch' } as const, IDL
 const reviewAtom = atom({ plugin: 'backseat-driver', key: 'review' } as const, NO_REVIEW)
 const profilesAtom = atom({ plugin: 'backseat-driver', key: 'profiles' } as const, NO_PROFILES)
 const explainAtom = atom({ plugin: 'backseat-driver', key: 'explain' } as const, NO_VIEW)
-const NO_PROGRESS: ProgressView = { isOn: true, identity: [], records: [], busy: '', skipped: '' }
-const progressAtom = atom({ plugin: 'backseat-driver', key: 'progress' } as const, NO_PROGRESS)
-const NO_LESSONS: LessonsView = { paths: [], selected: null, problems: [] }
-const lessonsAtom = atom({ plugin: 'backseat-driver', key: 'lessons' } as const, NO_LESSONS)
 const updateAtom = atom({ plugin: 'backseat-driver', key: 'update' } as const, '')
 const speechAtom = atom({ plugin: 'backseat-driver', key: 'speech' } as const, SILENT)
 const workingAtom = atom({ plugin: 'backseat-driver', key: 'working' } as const, NO_WORKING)
@@ -419,7 +390,6 @@ let carried: {
   review: Review
   profiles: Profiles
   explain: ExplainView
-  progress: ProgressView
   update: string
   working: Working
   speech: Speech
@@ -539,8 +509,6 @@ const loaded: { at: number; options: PluginOptions | null } = { at: Date.now(), 
  */
 let sharedStamp: string | null = null
 let sharedCheckedAt = 0
-/** The lesson records' folders as last listed, so that a step recorded in another session shows here (the caching audit, 2026-10-06). */
-let lessonsStamp: string | null = null
 /** The journal file's size and time as the driver last took it up (`resyncJournal`). */
 let journalStamp: string | null = null
 /**
@@ -559,7 +527,7 @@ let talkTimer: Timer | null = null
 /** Armed after a pick in the Settings tab, and cancelled by the reload that should follow it. */
 let reloadWatch: Timer | null = null
 let blinkTimer: Timer | null = null
-/** The spinner's tick, running only while a review runs, Explain looks something up or the progress is being looked at. */
+/** The spinner's tick, running only while a review runs or Explain looks something up. */
 let spinTimer: Timer | null = null
 const SPIN_MS = 150
 /**
@@ -583,19 +551,8 @@ let pressure: Pressure = NO_PRESSURE
  */
 let project: ProjectKnowledge | null = null
 
-/**
- * Progress: whose commits count, the files the watcher saw change since the
- * last commit (work it watched arrive counts in full), the records of the
- * languages in play, and the queue that runs one assessment at a time.
- */
-const progressState: ProgressState = freshProgressState()
-
-/** Lessons: the learning paths in the plugin's lessons folder, and where the person is in each. */
-const learningState: LearningState = freshLearningState()
-
 /** The fingerprint of each noted file's text as the look that raised its notes saw it, so that kept notes come back only while true. */
 const notePrints = new Map<string, string>()
-let progressInstructions = ''
 let reviews: ReviewRecord[] = []
 /** The project's ledger of issues, as last read or written (`findings.json`). */
 let ledger: Ledger = EMPTY_LEDGER
@@ -707,9 +664,7 @@ function snapshot(): Record<string, unknown> {
       isBusy: reviewState.isReviewBusy,
       ended: reviewState.endedReview === null ? null : reviewState.endedReview.agentId,
       waiting: reviewState.waiting,
-      isAssessing: reviewState.isAssessing,
       retryAt: reviewState.reviewRetryAt,
-      assessRetryAt: reviewState.assessRetryAt,
       reviewedHead,
       reviewedPrint,
       lastHead,
@@ -725,7 +680,6 @@ function snapshot(): Record<string, unknown> {
     },
     timers: { talk: talkTimer !== null, blink: blinkTimer !== null },
     profiles: { languages: profiles.languages, subjects: Object.keys(profiles.subjects) },
-    progress: { identity: progressState.identity, records: [...progressState.records.keys()], watchedPaths: [...progressState.watchedPaths] },
     journal: journalState.recorder === null ? null : { working: journalState.workingShown },
     project: project === null ? null : { isSurveyed: project.isSurveyed, insights: project.insights.length },
     quiet,
@@ -775,8 +729,6 @@ async function fullState($: EngineInterface): Promise<Record<string, unknown>> {
       playOn: await read($, playOnAtom),
       explain: await read($, explainAtom),
       working: await read($, workingAtom),
-      progress: await read($, progressAtom),
-      lessons: await read($, lessonsAtom),
       update: await read($, updateAtom),
       speech: await read($, speechAtom),
       settings: await read($, settingsAtom),
@@ -1204,12 +1156,11 @@ async function loadTutor($: EngineInterface, chosen: Persona): Promise<void> {
   const root = $.plugin.root
   const file = (path: string): Promise<string> => $.fs.read(`${root}/${path}`)
   // Read side by side: `/backseat` waits for these, and nothing else.
-  const [contractText, lookText, reviewText, explainText, progressFile, bubbleText, engineering, voice] = await Promise.all([
+  const [contractText, lookText, reviewText, explainText, bubbleText, engineering, voice] = await Promise.all([
     file('prompts/contract.md'),
     file('prompts/play-by-play.md'),
     file('prompts/deep-review.md'),
     file('prompts/explain.md'),
-    file('prompts/progress.md'),
     file('prompts/speech-bubble.md'),
     readPersona($, 'engineering', chosen.engineering),
     readPersona($, 'voice', chosen.voice),
@@ -1220,7 +1171,6 @@ async function loadTutor($: EngineInterface, chosen: Persona): Promise<void> {
   lookInstructions = stripComments(lookText)
   reviewInstructions = stripComments(reviewText)
   explainInstructions = stripComments(explainText)
-  progressInstructions = stripComments(progressFile)
   bubbleInstructions = stripComments(bubbleText)
   persona = personaPrompt({ engineering, voice })
 }
@@ -1626,13 +1576,13 @@ async function setReview($: EngineInterface, change: Partial<Review>): Promise<v
 }
 
 /**
- * The spinner behind a tab at work: one tick every `SPIN_MS` while a review runs, Explain looks something up or
- * the progress is being looked at, and no timer at all otherwise (owner, 2026-10-06: the `(…)` badge "would be nice
- * if it was some kind of animated claude style spinner"). Looked at whenever one of those three changes.
+ * The spinner behind a tab at work: one tick every `SPIN_MS` while a review runs or Explain looks something up,
+ * and no timer at all otherwise (owner, 2026-10-06: the `(…)` badge "would be nice if it was some kind of animated
+ * claude style spinner"). Looked at whenever either changes.
  */
 async function keepSpinning($: EngineInterface): Promise<void> {
-  const [review, explain, progress] = await Promise.all([read($, reviewAtom), read($, explainAtom), read($, progressAtom)])
-  const isBusy = mode !== 'off' && (review.state === 'running' || explain.status === 'updating' || progress.busy !== '')
+  const [review, explain] = await Promise.all([read($, reviewAtom), read($, explainAtom)])
+  const isBusy = mode !== 'off' && (review.state === 'running' || explain.status === 'updating')
   if (isBusy && spinTimer === null) {
     spinSince = await $.clock.now()
     isSpinSlow = false
@@ -2131,10 +2081,6 @@ async function bringIntoPlay($: EngineInterface, languages: readonly string[]): 
   for (const language of added) subjects[language] = await loadSubject($, language)
   profiles = { languages: [...profiles.languages, ...added], subjects }
   await update($, profilesAtom, () => profiles)
-  for (const language of added) progressState.records.set(language, await loadRecord($, language))
-  await setProgress($, { records: profiles.languages.map(language => progressState.records.get(language) ?? emptyRecord(language)) })
-  // The lessons of the languages in play are listed first.
-  await showLessons($)
 }
 
 /**
@@ -2252,25 +2198,6 @@ async function registerTools($: EngineInterface): Promise<void> {
         line: { type: 'number', description: 'A line inside the function or class in question. Leave it out for the file as a whole.' },
       },
       required: ['file'],
-    },
-  })
-  await $.tool.register({
-    name: 'progress',
-    description:
-      "Backseat Driver: the user's observed level in a language (beginner, junior, mid or senior), why, what the next level needs, what they are working on and what they have done lately, from their own commits only. Call it when they ask how they are doing, or what to work on next.",
-    inputSchema: { type: 'object', properties: { language }, required: ['language'] },
-  })
-  await $.tool.register({
-    name: 'lesson',
-    description:
-      'Backseat Driver: the learning paths (lessons) installed, and where the user is in each. Without a path it lists them. With a path and no outcome it reads that path to you, step by step, with what is done. With an outcome it records one step: "done" once the user has shown you, in their own code or their own words, that they can do it (never for work you did); "help" when they needed you to walk them through part of it. A step that is not named is the next one not done. Call it with no arguments when they ask what lessons there are or what to study.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'The path id, as the list gives it.' },
-        step: { type: 'number', description: 'The step number, from 1. Leave it out for the next step not done.' },
-        outcome: { type: 'string', enum: ['done', 'help'], description: 'What to record. Leave it out to read the path.' },
-      },
     },
   })
   await $.tool.register({
@@ -2449,7 +2376,7 @@ async function startReview($: EngineInterface, settings: Settings, scope: Review
  * starts.
  */
 async function carryPane($: EngineInterface): Promise<void> {
-  const [tab, issues, selectedIssue, notes, dismissed, selected, watch, review, shownProfiles, explain, progress, release, working, speech, openList, playOn] = await Promise.all([
+  const [tab, issues, selectedIssue, notes, dismissed, selected, watch, review, shownProfiles, explain, release, working, speech, openList, playOn] = await Promise.all([
     read($, tabAtom),
     read($, issuesAtom),
     read($, selectedIssueAtom),
@@ -2460,14 +2387,13 @@ async function carryPane($: EngineInterface): Promise<void> {
     read($, reviewAtom),
     read($, profilesAtom),
     read($, explainAtom),
-    read($, progressAtom),
     read($, updateAtom),
     read($, workingAtom),
     read($, speechAtom),
     read($, openListAtom),
     read($, playOnAtom),
   ])
-  carried = { tab, issues, selectedIssue, notes, dismissed, selected, watch, review, profiles: shownProfiles, explain, progress, update: release, working, speech, openList, playOn }
+  carried = { tab, issues, selectedIssue, notes, dismissed, selected, watch, review, profiles: shownProfiles, explain, update: release, working, speech, openList, playOn }
 }
 
 /** Puts back what `carryPane` read out. Without it, as after `/branch`, what this module can work out again is shown again. */
@@ -2475,10 +2401,8 @@ async function restorePane($: EngineInterface, settings: Settings): Promise<void
   const kept = carried
   carried = null
   void showSettings($)
-  void showLessons($)
   if (kept === null) {
     await update($, profilesAtom, () => profiles)
-    await showProgress($, settings)
     await showPlay($, settings)
     await refreshView($)
     // The notes and the review went with the state, and nothing was read out before: they come back from the project's folder.
@@ -2506,7 +2430,6 @@ async function restorePane($: EngineInterface, settings: Settings): Promise<void
     update($, reviewAtom, (): Review => kept.review),
     update($, profilesAtom, () => kept.profiles),
     update($, explainAtom, () => kept.explain),
-    update($, progressAtom, (): ProgressView => kept.progress),
     update($, updateAtom, () => kept.update),
     update($, workingAtom, (): Working => kept.working),
     // The character's line too, all said (a line half said goes on from where the state was emptied, word by word): it went with the state, and the twentieth ui-truth pass found the character silent after a /clear.
@@ -2766,7 +2689,7 @@ async function startDriving($: EngineInterface, settings: Settings, run: number)
  */
 async function stopDriving($: EngineInterface, settings: Settings): Promise<void> {
   const plan = schedulerOf($)
-  for (const name of ['scan', 'look', 'review', 'assess', 'review-timer', 'journal']) plan.cancel(name)
+  for (const name of ['scan', 'look', 'review', 'review-timer', 'journal']) plan.cancel(name)
   stopPushing()
   const leaving = journalState.recorder
   journalState.recorder = null
@@ -2897,22 +2820,6 @@ async function followReviews($: EngineInterface, settings: Settings, isFirst: bo
   if (settings.isAnimated) await say($, `Review's in. ${closingLine(last.text)}`)
 }
 
-/** The lesson records' folders of the languages in play, each file's name, size and time in one string. */
-async function lessonsPrint($: EngineInterface): Promise<string> {
-  const parts: string[] = []
-  for (const language of [...profiles.languages, 'general']) {
-    try {
-      for (const entry of await $.fs.list(lessonsDir(dataRoot, language))) {
-        if (entry.name.endsWith('.json')) parts.push(`${language}/${entry.name}:${entry.size}:${entry.mtimeMs}`)
-      }
-    } catch {
-      // No record of that language yet.
-    }
-  }
-
-  return parts.sort().join('\n')
-}
-
 /**
  * The driver takes up what another session wrote into the journal (what they
  * said they are working on, from a session that keeps none of its own),
@@ -2951,7 +2858,7 @@ async function sharedPrint($: EngineInterface): Promise<string> {
 
 /**
  * What is on record about the person is shared by every session, in every
- * project, and any of them may change it: an answer, a hush, a level. When
+ * project, and any of them may change it: an answer, a hush. When
  * the files say one did, they are read again here, and an open note about
  * something that was just hushed elsewhere leaves the pane.
  */
@@ -2962,41 +2869,24 @@ async function refreshShared($: EngineInterface, settings: Settings): Promise<vo
   // An issue dismissed or brought back in another session: the ledger is read again.
   if (leaseState.isDriver && findingsPath() !== '' && (await fileStamp($, findingsPath())) !== findingsStamp) await loadIssues($)
   const print = await sharedPrint($)
-  const lessons = await lessonsPrint($)
-  const areLessonsNew = lessonsStamp !== null && lessons !== lessonsStamp
-  lessonsStamp = lessons
-  if (print === sharedStamp && !areLessonsNew) return
+  if (print === sharedStamp) return
   const isFirst = sharedStamp === null
   sharedStamp = print
   // The first reading is of what was loaded a moment ago.
-  if (isFirst && !areLessonsNew) return
-  if (areLessonsNew) await loadLessons($)
+  if (isFirst) return
 
   const subjects: Record<string, Profile> = { ...profiles.subjects }
   for (const subject of Object.keys(profiles.subjects)) subjects[subject] = await loadSubject($, subject)
-  const areProfilesNew = JSON.stringify(subjects) !== JSON.stringify(profiles.subjects)
-  if (areProfilesNew) {
-    profiles = { ...profiles, subjects }
-    await update($, profilesAtom, () => profiles)
-    const open = await read($, notesAtom)
-    const kept = open.filter(note => !isHushed(profiles, languageOf(note.file), note.topic))
-    if (kept.length !== open.length) {
-      await update($, notesAtom, () => kept)
-      void saveNotes($)
-    }
+  if (JSON.stringify(subjects) === JSON.stringify(profiles.subjects)) return
+  profiles = { ...profiles, subjects }
+  await update($, profilesAtom, () => profiles)
+  const open = await read($, notesAtom)
+  const kept = open.filter(note => !isHushed(profiles, languageOf(note.file), note.topic))
+  if (kept.length !== open.length) {
+    await update($, notesAtom, () => kept)
+    void saveNotes($)
   }
-  let isProgressNew = false
-  if (settings.isProgressOn) {
-    for (const language of profiles.languages) {
-      const record = await loadRecord($, language)
-      if (JSON.stringify(record) === JSON.stringify(progressState.records.get(language))) continue
-      progressState.records.set(language, record)
-      isProgressNew = true
-    }
-    if (isProgressNew) await setProgress($, { records: profiles.languages.map(language => progressState.records.get(language) ?? emptyRecord(language)) })
-  }
-  if (!areProfilesNew && !isProgressNew && !areLessonsNew) return
-  trace($, 'state', 'shared', () => ({ areProfilesNew, isProgressNew, areLessonsNew }))
+  trace($, 'state', 'shared', () => ({ areProfilesNew: true }))
   // The reviewer is told about the person when it is registered, so it is registered again.
   await registerReviewer($, settings)
 }
@@ -3070,11 +2960,6 @@ async function restorePaneFromDisk($: EngineInterface, isFresh: boolean): Promis
 /** A time of day with its day once it is not today's, as `now` sees it. */
 function dayClock(now: number): (ms: number) => string {
   return ms => dayTime(ms, now)
-}
-
-/** A review's text with the issues it found, for the look at the person's progress that follows it. */
-function withIssues(text: string, issues: readonly string[]): string {
-  return issues.length === 0 ? text : `${text}\n\nIssues this review found:\n${issues.join('\n')}`
 }
 
 /** The project's ledger of issues. '' outside a repository or without a data folder. */
@@ -3159,13 +3044,12 @@ async function personOnIssue($: EngineInterface, action: PersonAction, id: numbe
 /**
  * A review's issues into the ledger: each placed at the line it quotes (in
  * the file as it is now, else as the reviewed commit left it), the rulings
- * on issues on record applied, and what an audit read kept. Resolves the
- * lines that tell a progress look what this review found.
+ * on issues on record applied, and what an audit read kept.
  */
-async function keepIssues($: EngineInterface, scope: ReviewScope, answer: string, commit: string, at: number): Promise<string[]> {
+async function keepIssues($: EngineInterface, scope: ReviewScope, answer: string, commit: string, at: number): Promise<void> {
   const fence = parseFindingsFence(answer)
   // An audit that says nothing is still an audit that finished: it is kept as one, with no account of its reading.
-  if (scope.kind !== 'audit' && fence.issues.length === 0 && fence.rulings.length === 0 && fence.coverage === null) return []
+  if (scope.kind !== 'audit' && fence.issues.length === 0 && fence.rulings.length === 0 && fence.coverage === null) return
   const ref = scope.kind === 'commit' ? scope.hash : 'HEAD'
   const texts = new Map<string, { now: string[] | null; then: string[] | null }>()
   const candidates: Candidate[] = []
@@ -3207,8 +3091,6 @@ async function keepIssues($: EngineInterface, scope: ReviewScope, answer: string
     rulings: fence.rulings.length,
     coverage: fence.coverage,
   }))
-
-  return issuesForRequest(ledger, raised)
 }
 
 /** The issues on record a review is told about: those of the files it looks at, or all of them for an audit. */
@@ -3441,11 +3323,6 @@ async function adoptReview($: EngineInterface, settings: Settings): Promise<void
   await adoptRunningReview(reviewPortsOf($, settings), reviewState)
 }
 
-/** What came of the look at a waiting commit's progress: done with, one try, or a wait that is Claude's doing. */
-async function settleAssessment($: EngineInterface, settings: Settings, commit: Waiting, isSettled: boolean): Promise<void> {
-  await settleAssessmentOf(reviewPortsOf($, settings), reviewState, commit, isSettled)
-}
-
 /** Starts whatever the waiting commits need next, and says in the Deep review tab what stands in the way (`core/reviewing.ts`). */
 async function planReview($: EngineInterface, settings: Settings): Promise<void> {
   await planWaitingReviews(reviewPortsOf($, settings), reviewState)
@@ -3475,13 +3352,6 @@ function reviewPortsOf($: EngineInterface, settings: Settings): ReviewPorts {
     isActive: () => mode === 'on' && repoRoot !== '' && leaseState.isDriver,
     agents: async () => await $.agent.list(),
     startReview: scope => startReview($, settings, scope),
-    reviewText: commit => {
-      const text = reviews.find(known => known.commit === commit)?.text
-      // The review's issues go with it: its text no longer lists them (2026-10-07).
-      return text === undefined ? undefined : withIssues(text, issuesForRequest(ledger, ledger.findings.filter(finding => finding.commit === commit && finding.origin === 'review').map(finding => finding.id)))
-    },
-    assess: (hash, review) => assessCommit($, settings, hash, review),
-    queueProgress: work => queueProgress($, work),
   }
 }
 
@@ -3538,15 +3408,14 @@ async function loadProject($: EngineInterface): Promise<void> {
  * Explain and the play-by-play to read, and its text is kept for the next
  * review to follow up on. Resolves to the review as the person reads it.
  */
-async function keepReview($: EngineInterface, scope: ReviewScope, answer: string): Promise<{ text: string; notes: ReviewNotes | null; issues: string[] }> {
+async function keepReview($: EngineInterface, scope: ReviewScope, answer: string): Promise<{ text: string; notes: ReviewNotes | null }> {
   const { text, notes } = splitReview(answer)
-  let issues: string[] = []
-  if (repoRoot === '' || dataRoot === '') return { text, notes, issues }
+  if (repoRoot === '' || dataRoot === '') return { text, notes }
   try {
     const at = await $.clock.now()
     // A survey or an audit looked at the project as of HEAD. Work since a review may include uncommitted changes, so it names no commit.
     const commit = scope.kind === 'commit' ? shortHash(scope.hash) : (scope.kind === 'survey' || scope.kind === 'audit') && lastHead !== '' ? shortHash(lastHead) : ''
-    issues = await keepIssues($, scope, answer, commit, at)
+    await keepIssues($, scope, answer, commit, at)
     await adoptNotes($)
     const prints = new Map<Insight, { print: string; of: 'symbol' | 'file' } | null>()
     // A commit's review is about the code as committed. A file changed since then would tie the insight to code it was not written about.
@@ -3576,7 +3445,7 @@ async function keepReview($: EngineInterface, scope: ReviewScope, answer: string
     )
     if (scope.kind !== 'survey') {
       // An audit is kept in the history by its subject and names no commit: it reviewed nobody's commit, and a record
-      // naming HEAD would be taken for a review of it (the look at progress would call HEAD reviewed and never looked at).
+      // naming HEAD would be taken for a review of it.
       const named = scope.kind === 'audit' ? '' : commit
       reviews = await updateJson(storeOf($), `${folder}/reviews.json`, parseReviews, kept =>
         withReview(kept, { commit: named, subject: scopeSubject(scope), at, text, decisions: notes?.decisions ?? [], insights: insightLines(notes) }),
@@ -3587,7 +3456,7 @@ async function keepReview($: EngineInterface, scope: ReviewScope, answer: string
     fail($, "could not keep the deep review's notes", error)
   }
 
-  return { text, notes, issues }
+  return { text, notes }
 }
 
 /**
@@ -3631,7 +3500,7 @@ async function reviewSince($: EngineInterface, settings: Settings, isAsked: bool
 async function startSince($: EngineInterface, settings: Settings, isAsked: boolean): Promise<void> {
   if (isAsked && repoRoot !== '') {
     // A commit that is waiting goes first. Asked for, it is tried whatever was holding it back.
-    const commit = nextToReview(reviewState.waiting, { wantsReview: true, wantsAssessment: false })
+    const commit = nextToReview(reviewState.waiting, { wantsReview: true })
     if (commit !== null) {
       reviewState.reviewRetryAt = null
       schedulerOf($).cancel('review')
@@ -3696,8 +3565,8 @@ async function checkHead($: EngineInterface, settings: Settings): Promise<void> 
     return
   }
   journalState.recorder?.add({ at: movedAt, kind: 'commit', hash: entry.hash, text: commitTitle(entry) })
-  if (!settings.deepReview.isAfterCommit && !settings.isProgressOn) return
-  // It waits, on disk, until it has been reviewed and looked at for the person's progress.
+  if (!settings.deepReview.isAfterCommit) return
+  // It waits, on disk, until it has been reviewed.
   // That happens at once when nothing stands in the way, and otherwise when Claude answers again or the plan allows.
   const isAmend = entry.subject.startsWith('commit (amend)')
   await changeQueue($, queue => withCommit(isAmend ? withoutCommit(queue, previous) : queue, { hash: entry.hash, title: commitTitle(entry) }, movedAt))
@@ -3875,7 +3744,6 @@ async function scan($: EngineInterface, settings: Settings): Promise<void> {
       trace($, 'watch', 'saved', () => ({ files: active.changed(), dirty: active.dirty(), scanMs: now - started }))
       // Read before the save is followed, so that what it sets going knows how close the limit is.
       await readPressure($)
-      await noteWatchedOf(progressPortsOf($, settings), progressState, active.changed())
       await followSaves($, active.changed(), now)
     }
     // Until an editor has written its focus file, looking for it this often is enough.
@@ -3922,7 +3790,6 @@ function stopWatching(): void {
   sharedCheckedAt = 0
   followState.explainer?.stop()
   followState.explainer = null
-  progressState.watchedPaths.clear()
   notePrints.clear()
   project = null
   reviews = []
@@ -3941,10 +3808,8 @@ function stopWatching(): void {
   reviewState.reviewAgentId = null
   reviewState.reviewScope = null
   reviewState.waiting = EMPTY_QUEUE
-  reviewState.isAssessing = false
   reviewState.isReviewBusy = false
   reviewState.reviewRetryAt = null
-  reviewState.assessRetryAt = null
   reviewState.endedReview = null
 }
 
@@ -4176,120 +4041,9 @@ async function lookUp($: EngineInterface, spot: Spot): Promise<string> {
   return await lookUpOf(followPortsOf($), followState, spot)
 }
 
-/** What every prompt is told about the person: their profile, and what has been seen of their own work. */
+/** What every prompt is told about the person: their profile. */
 function aboutPerson(): string {
-  const seen = profiles.languages.map(language => progressState.records.get(language)).filter(record => record !== undefined)
-  const grown = growths()
-    .filter(({ growth }) => growth.level !== null)
-    .map(({ language, growth }) => {
-      const record = progressState.records.get(language)
-
-      return growthText(language, growth, record === undefined ? undefined : verdictCounts(record))
-    })
-  const growthPart = grown.length === 0 ? '' : ['## Their growth, all of it counted: own commits, lessons, help needed, habits', ...grown].join('\n')
-
-  return [personText(profiles), progressText(seen), growthPart].filter(part => part !== '').join('\n\n')
-}
-
-/** Growth for the pane, from what it shows. */
-function shownGrowth(progress: ProgressView, shown: Profiles, lessons: LessonsView): { language: string; growth: Growth }[] {
-  return progress.records.map(record => ({ language: record.language, growth: growthOf(record, shown.subjects[record.language], lessons.paths) }))
-}
-
-/** A lesson changed: growth with it, and so what the reviewer is told about the person. */
-async function lessonChanged($: EngineInterface, settings: Settings, change: () => Promise<void>): Promise<void> {
-  const before = aboutPerson()
-  await change()
-  if (aboutPerson() !== before) await registerReviewer($, settings)
-}
-
-/** Growth in each language in play that has a record. */
-function growths(): { language: string; growth: Growth }[] {
-  const lessons = lessonViews(learningState, profiles.languages)
-
-  return profiles.languages.flatMap(language => {
-    const record = progressState.records.get(language)
-
-    return record === undefined ? [] : [{ language, growth: growthOf(record, profiles.subjects[language], lessons) }]
-  })
-}
-
-/** What the lessons need from Claude Code. */
-function learningPortsOf($: EngineInterface): LearningPorts {
-  return {
-    ...hostOf($, null),
-    pluginRoot: () => $.plugin.root,
-    languages: () => profiles.languages,
-    setLessons: async view => {
-      trace($, 'state', 'lessons', () => ({ paths: view.paths.length, selected: view.selected, problems: view.problems }))
-      await update($, lessonsAtom, (): LessonsView => view)
-    },
-  }
-}
-
-async function loadLessons($: EngineInterface): Promise<void> {
-  await loadLessonsOf(learningPortsOf($), learningState)
-}
-
-async function showLessons($: EngineInterface): Promise<void> {
-  await showLessonsOf(learningPortsOf($), learningState)
-}
-
-/** Runs one piece of progress work after the ones before it, so that two never write one record at once. */
-function queueProgress($: EngineInterface, work: () => Promise<void>): void {
-  queueProgressWork(progressState, (what, error) => fail($, what, error), work)
-}
-
-async function setProgress($: EngineInterface, change: Partial<ProgressView>): Promise<void> {
-  trace($, 'state', 'progress', () => change)
-  await update($, progressAtom, (view): ProgressView => ({ ...view, ...change }))
-  await keepSpinning($)
-}
-
-/** What the look at the person's progress needs from Claude Code. */
-function progressPortsOf($: EngineInterface, settings: Settings): ProgressPorts {
-  return {
-    ...hostOf($, settings),
-    settings,
-    git: args => git($, repoRoot === '' ? undefined : repoRoot, args),
-    projectName: () => projectId(repoRoot).replace(/-[0-9a-f]{8}$/, ''),
-    profiles: () => profiles,
-    instructions: () => progressInstructions,
-    mayAsk: () => mayAsk(health),
-    setProgress: change => setProgress($, change),
-    registerReviewer: () => registerReviewer($, settings),
-    latestReviewed: () => [...reviews].reverse().find(review => review.commit !== '')?.commit ?? '',
-    isWaiting: short => reviewState.waiting.commits.some(commit => commit.hash.startsWith(short)),
-  }
-}
-
-/** The Progress tab shows the records of the languages in play, main ones first. */
-async function showProgress($: EngineInterface, settings: Settings): Promise<void> {
-  await showProgressOf(progressPortsOf($, settings), progressState)
-}
-
-async function loadRecord($: EngineInterface, language: string): Promise<ProgressRecord> {
-  return await loadRecordOf({ store: () => storeOf($), dataRoot: () => dataRoot }, language)
-}
-
-/** Whose commits count, and the records of the languages in play. */
-async function setUpProgress($: EngineInterface, settings: Settings): Promise<void> {
-  await setUpProgressOf(progressPortsOf($, settings), progressState)
-}
-
-/**
- * A commit of the person's, once it has been reviewed or made: the lines it
- * added, by language, if it is theirs. Resolves false when a request got no
- * answer, which is worth trying again, and true when there is nothing more
- * to do for this commit.
- */
-async function assessCommit($: EngineInterface, settings: Settings, hash: string, review: string): Promise<boolean> {
-  return await assessCommitOf(progressPortsOf($, settings), progressState, hash, review)
-}
-
-/** A language with no level yet gets a first placement from the person's recent commits in this project. */
-async function placeFirst($: EngineInterface, settings: Settings, run: number): Promise<void> {
-  await placeFirstOf(progressPortsOf($, settings), progressState, run)
+  return personText(profiles)
 }
 
 /**
@@ -4332,8 +4086,6 @@ async function engage(
     // What the pane showed when the tutor was last on here: notes still true, and the last review. A session that
     // does not drive took the folder up in `keepLease` (`followDriver`), and takes it up again at every beat.
     if (leaseState.isDriver) await restorePaneFromDisk($, isFresh || takesUp !== null)
-    await setUpProgress($, settings)
-    await loadLessons($)
     await registerReviewer($, settings)
     // Not waited for. Claude Code connects each tool before it answers, which took eight seconds a tool
     // behind a proxy in a live session, and nothing below needs them.
@@ -4344,9 +4096,6 @@ async function engage(
     if (leaseState.isDriver) {
       await loadQueue($)
       await adoptReview($, settings)
-      // Why the latest reviewed commit did not count, when nothing on record says, and its watched files released.
-      await explainUnassessedOf(progressPortsOf($, settings), progressState)
-      await releaseSkippedOf(progressPortsOf($, settings), progressState)
     }
     await startExplaining($, settings, run)
     // Commits that were left reviewState.waiting, by an outage or a closed session, are taken up now.
@@ -4355,7 +4104,6 @@ async function engage(
     // Switched on, or switched on by a setting just changed: these run only at such moments.
     const caught = before === null ? null : catchUp(before, settings)
     if (isFresh || caught?.isSurvey === true) void maybeSurvey($, settings, run)
-    if (isFresh || caught?.isPlacement === true) queueProgress($, () => placeFirst($, settings, run))
     if (isFresh || caught?.isUpdateCheck === true) void checkForUpdate($, settings)
     // Last, so that everything already works if the questions are dismissed.
     if (isFresh && run === engagement) await ask($, settings, unasked(main))
@@ -4468,6 +4216,7 @@ async function pickScope($: EngineInterface): Promise<Scope | string> {
   if (picked !== 'language') return { kind: picked }
 
   const disk = diskOf($)
+  // With the languages only an earlier version's progress record names, which forgetting one deletes too.
   const known = knownLanguages([...(await disk.list(`${dataRoot}/profiles`)), ...(await disk.list(`${dataRoot}/progress`))])
   if (known.length === 0) return 'Nothing is on record for any language yet.'
   // The dialog takes two to four options. More languages than that are typed.
@@ -4527,12 +4276,10 @@ async function forget($: EngineInterface, settings: Settings, named: Scope | nul
       followedStamps = null
       reviewState.waiting = EMPTY_QUEUE
       reviewState.reviewRetryAt = null
-      // A review, a look at the progress or the watched files in flight would write the folder back (the caching audit, 2026-10-06).
+      // A review in flight would write the folder back (the caching audit, 2026-10-06).
       reviewState.reviewAgentId = null
       reviewState.reviewScope = null
       schedulerOf($).cancel('review-watchdog')
-      progressState.watchedPaths.clear()
-      progressState.skipped = ''
       followState.explainer?.reset()
       notePrints.clear()
       followState.writtenView = ''
@@ -4547,8 +4294,6 @@ async function forget($: EngineInterface, settings: Settings, named: Scope | nul
     }
     if (scope.kind !== 'project' && mode !== 'off') {
       await setUpProfiles($)
-      await setUpProgress($, settings)
-      await loadLessons($)
       await registerReviewer($, settings)
     }
     tellPerson($, `Forgot ${describeScope(scope, projectName)}.`)
@@ -4566,7 +4311,7 @@ async function drawTutor(
 ) {
   quiet.renders += 1
   // One round for everything the pane shows, not a dozen in a row for every frame.
-  const [shownMode, tab, notes, selected, watch, review, shownProfiles, explain, working, progress, release, speech, shownSettings, backdrop, lessons, openList, spin, now, issues, selectedIssue, playOn] = await Promise.all([
+  const [shownMode, storedTab, notes, selected, watch, review, shownProfiles, explain, working, release, speech, shownSettings, backdrop, openList, spin, now, issues, selectedIssue, playOn] = await Promise.all([
     read($, modeAtom),
     read($, tabAtom),
     read($, notesAtom),
@@ -4576,13 +4321,11 @@ async function drawTutor(
     read($, profilesAtom),
     read($, explainAtom),
     read($, workingAtom),
-    read($, progressAtom),
     read($, updateAtom),
     read($, speechAtom),
     read($, settingsAtom),
     // The character's pixels are dimmed toward the terminal's background, which only the theme tells.
     settings.isAnimated ? themeBackdrop($) : ('dark' as const),
-    read($, lessonsAtom),
     read($, openListAtom),
     read($, spinAtom),
     $.clock.now(),
@@ -4590,6 +4333,8 @@ async function drawTutor(
     read($, selectedIssueAtom),
     read($, playOnAtom),
   ])
+  // A version before 2026-12-13 had a Lessons tab, and the state kept through a reload may still name it.
+  const tab: Tab = TAB_IDS.includes(storedTab) ? storedTab : 'play'
   // While a lookup runs, the area the explanation stood in keeps its height (`estimatedRows`).
   if (explain.detail !== null) explainRows = estimatedRows(detailMarkdown(explain.detail), where.columns) + explain.insights.length
   const explainHold = explain.detail === null && explain.target !== null && explain.status === 'updating' ? explainRows : 0
@@ -4606,10 +4351,6 @@ async function drawTutor(
     profiles: shownProfiles,
     explain,
     working,
-    progress,
-    // Worked out only while the Growth tab is open, from what the pane shows: the records, the profiles and the lessons.
-    growth: tab === 'profile' ? shownGrowth(progress, shownProfiles, lessons) : [],
-    lessons,
     update: release,
     isFocused: where.isFocused,
     columns: where.columns,
@@ -4682,25 +4423,6 @@ async function drawTutor(
     onUnhush: (subject: string, topic: string) => {
       touched($, settings, 'unhush', () => ({ subject, topic }))
       void saveSubject($, settings, subject, profile => withoutHush(profile, topic))
-    },
-    onLessonOpen: (id: string | null) => {
-      touched($, settings, 'lesson open', () => id)
-      void selectLessonOf(learningPortsOf($), learningState, id)
-    },
-    onLessonStart: (id: string) => {
-      touched($, settings, 'lesson start', () => id)
-      void startStepOf(learningPortsOf($), learningState, id).then(text => {
-        // Not awaited: it resolves when the turn starts. The text carries the step, since this prompt skips the mod's own hook.
-        if (text !== '') void submitForPerson($, text)
-        else toastPerson($, 'Every step of this lesson is done.')
-      })
-    },
-    onLessonDone: (id: string) => {
-      touched($, settings, 'lesson done', () => id)
-      void lessonChanged($, settings, async () => {
-        const title = await markDoneOf(learningPortsOf($), learningState, id)
-        if (title !== '') toastPerson($, `Marked done: ${title}. The tutor seeing you do it counts for more.`)
-      })
     },
     onQuestions: () => {
       touched($, settings, 'questions')
@@ -5160,12 +4882,8 @@ export const register: Register = (on, options) => {
         // What it said may be about the spot the Explain tab is on.
         void refreshView($)
         reviewState.reviewRetryAt = null
-        if (scope.kind === 'commit') {
-          // A commit's review is also when the person's progress is brought up to date, with the review for context.
-          // A waiting commit moves on to that. One reviewed by hand that was not waiting gets it directly.
-          if (reviewState.waiting.commits.some(commit => commit.hash === scope.hash)) await changeQueue($, queue => reviewed(queue, scope.hash))
-          else queueProgress($, async () => void (await assessCommit($, settings, scope.hash, withIssues(shown, kept.issues))))
-        }
+        // A waiting commit reviewed needs nothing more, and leaves the queue when what is next is planned.
+        if (scope.kind === 'commit' && reviewState.waiting.commits.some(commit => commit.hash === scope.hash)) await changeQueue($, queue => reviewed(queue, scope.hash))
         // The reviewer answered, so Claude is answering.
         await noteOutcome($, settings, 'deep-review', { ok: true })
       } else if (e.reason === 'error' && failure === '') {
@@ -5303,30 +5021,6 @@ export const register: Register = (on, options) => {
     return answered($, e, await lookUp($, { path, line: Number.isFinite(line) && line >= 1 ? line : 1 }))
   })
 
-  on('tool.call', { tool: 'mcp__backseat-driver__progress' }, async ($, e) => {
-    if (mode === 'off') return answered($, e, 'Backseat Driver is off.')
-    if (!settings.isProgressOn) return answered($, e, 'The progress report is switched off in /config.')
-    const language = String(e.language ?? '').trim().toLowerCase()
-    const record = progressState.records.get(language) ?? (await loadRecord($, language))
-    const whose = progressState.identity.length === 0 ? 'Git has no user.email here, so no commit can be confirmed as theirs.' : `Only commits by ${progressState.identity.join(' or ')} count.`
-
-    const growth = growthOf(record, profiles.subjects[language], lessonViews(learningState, profiles.languages))
-    const grown = growthText(language, growth, verdictCounts(record))
-
-    return answered($, e, record.observations.length === 0 ? `Nothing is on record for ${language} yet. ${whose}\n\n${grown}` : `${recordText(record)}\n\n${grown}\n\n${whose}`)
-  })
-
-  on('tool.call', { tool: 'mcp__backseat-driver__lesson' }, async ($, e) => {
-    if (mode === 'off') return answered($, e, 'Backseat Driver is off.')
-    const asked = { path: e.path, step: e.step, outcome: e.outcome }
-    const answer: { text: string } = { text: '' }
-    await lessonChanged($, settings, async () => {
-      answer.text = await lessonToolOf(learningPortsOf($), learningState, asked)
-    })
-
-    return answered($, e, answer.text)
-  })
-
   on('tool.call', { tool: 'mcp__backseat-driver__profile' }, async ($, e) => {
     if (mode === 'off') return answered($, e, 'Backseat Driver is off.')
     const subject = String(e.language ?? GENERAL).trim().toLowerCase() || GENERAL
@@ -5419,18 +5113,17 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (mode === 'off' || e.props.hasSurvey) return next(e)
     if (!(await read($, minimizedAtom))) return next(e)
-    const [notes, review, explain, progress, issues, spin] = await Promise.all([
+    const [notes, review, explain, issues, spin] = await Promise.all([
       read($, notesAtom),
       read($, reviewAtom),
       read($, explainAtom),
-      read($, progressAtom),
       read($, issuesAtom),
       read($, spinAtom),
     ])
     // The strip's badges are the tab row's: the serious issues on Review too, which it lacked until the twentieth ui-truth pass.
     const tree = renderMinimized(
       $.ui.resolve(e),
-      { notes, review, explain, progress, spin, issues: { state: issues, views: ledgerViews(issues.ledger, { savedFiles: [], cap: 0 }), selected: null } },
+      { notes, review, explain, spin, issues: { state: issues, views: ledgerViews(issues.ledger, { savedFiles: [], cap: 0 }), selected: null } },
       {
         onRestore: (tab: Tab | null) => {
           touched($, settings, 'restore', () => tab)

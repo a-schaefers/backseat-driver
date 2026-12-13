@@ -40,12 +40,6 @@ function world(overrides: Partial<ReviewPorts> = {}) {
       return true
     },
     engagement: () => 1,
-    reviewText: () => undefined,
-    assess: async () => true,
-    queueProgress: work => {
-      log.push('queueProgress')
-      void work()
-    },
     fail: (what, error) => void log.push(`fail: ${what}: ${String(error)}`),
     ...overrides,
   }

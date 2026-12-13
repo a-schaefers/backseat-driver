@@ -10,24 +10,21 @@
  */
 
 import type { Review } from '../types'
-import { failedText, heldText, isSpent, mayAsk, nextToAssess, nextToReview, retryMs, reviewed, settledIn, WATCHDOG_LIMIT_MS, WATCHDOG_MS, withAttempt, withoutCommit } from './core'
+import { failedText, heldText, isSpent, mayAsk, nextToReview, retryMs, reviewed, settledIn, WATCHDOG_LIMIT_MS, WATCHDOG_MS, withAttempt, withoutCommit } from './core'
 import type { Health, Pressure } from './health'
 import type { Host } from './host'
 import { commitSubject, EMPTY_QUEUE } from './reviewqueue'
-import type { ReviewQueue, Waiting } from './reviewqueue'
-import { AUDIT_SUBJECT, scopeSubject, shortHash, showCommitArgs } from './review'
+import type { ReviewQueue } from './reviewqueue'
+import { AUDIT_SUBJECT, scopeSubject, showCommitArgs } from './review'
 import type { ReviewScope } from './review'
 import type { Settings } from './settings'
 
 /** What the commits waiting for review and the reviewer remember. It is the review slot, with the retry times. */
 export type ReviewState = {
-  /** The commits waiting for their review, or for the look at the person's progress after it: the copy in memory. */
+  /** The commits waiting for their review: the copy in memory. */
   waiting: ReviewQueue
-  /** True while the look at the person's progress, for a waiting commit, is under way. */
-  isAssessing: boolean
-  /** After a try that got no answer, when the next one may start: of a review, and of a look at the person's progress. */
+  /** After a review's try that got no answer, when the next one may start. */
   reviewRetryAt: number | null
-  assessRetryAt: number | null
   /**
    * True while a review is being started, or the end of one is being recorded.
    * With `reviewAgentId` and `endedReview` it is the one review slot: nothing
@@ -54,9 +51,7 @@ export type ReviewState = {
 export function freshReviewState(): ReviewState {
   return {
     waiting: EMPTY_QUEUE,
-    isAssessing: false,
     reviewRetryAt: null,
-    assessRetryAt: null,
     isReviewBusy: false,
     endedReview: null,
     reviewAgentId: null,
@@ -89,12 +84,6 @@ export type ReviewPorts = Pick<Host, 'now' | 'trace' | 'deadline' | 'engagement'
   agents: () => Promise<readonly { id: string; description: string; status: string }[]>
   /** Hands a scope to the deep reviewer. Resolves false when it did not start. The caller holds the review slot. */
   startReview: (scope: ReviewScope) => Promise<boolean>
-  /** The text of the deep review of a commit, by its short hash, or undefined. */
-  reviewText: (commit: string) => string | undefined
-  /** The look at the person's progress for a commit. Resolves false for "worth another try". */
-  assess: (hash: string, review: string) => Promise<boolean>
-  /** Runs this after the looks at progress already under way. */
-  queueProgress: (work: () => Promise<void>) => void
 }
 
 /** Whether a review may start: none is running, being started, or being wound up. */
@@ -148,8 +137,7 @@ export async function reviewCommitNow(ports: ReviewPorts, state: ReviewState, co
  *   is given up on.
  * - `final`: the person stopped it, or the model refused. It is not tried again.
  *
- * A commit whose review is given up on still counts toward the person's
- * progress. The caller holds the review slot, and what is next is planned
+ * The caller holds the review slot, and what is next is planned
  * when it lets go.
  */
 export async function reviewFailed(
@@ -242,7 +230,7 @@ export async function reviewWatchdog(ports: ReviewPorts, state: ReviewState): Pr
  */
 export async function adoptReview(ports: ReviewPorts, state: ReviewState): Promise<void> {
   if (state.reviewAgentId !== null || (await ports.readReview()).state !== 'running') return
-  const commit = nextToReview(state.waiting, { wantsReview: true, wantsAssessment: false })
+  const commit = nextToReview(state.waiting, { wantsReview: true })
   // The first waiting commit's reviewer, else an audit's: an audit runs for many minutes, and a reload while it ran
   // lost its answer until 2026-10-07.
   const wanted = [...(commit === null ? [] : [{ described: `Deep review of ${commitSubject(commit)}`, isAudit: false }]), { described: `Deep review of ${AUDIT_SUBJECT}`, isAudit: true }]
@@ -273,40 +261,6 @@ export async function adoptReview(ports: ReviewPorts, state: ReviewState): Promi
   ports.deadline.set('review-watchdog', state.reviewStartedAt + WATCHDOG_MS, () => reviewWatchdog(ports, state))
 }
 
-/** The look at the person's progress for a waiting commit, after the ones already under way. */
-export function startAssessment(ports: ReviewPorts, state: ReviewState, commit: Waiting): void {
-  state.isAssessing = true
-  const run = ports.engagement()
-  ports.queueProgress(async () => {
-    let isSettled = false
-    try {
-      // Switched off since: the commit stays waiting in the project's folder, for the next time the tutor is on here.
-      if (run !== ports.engagement()) return
-      // With its review for context, when it has one.
-      const review = ports.reviewText(shortHash(commit.hash)) ?? ''
-      isSettled = await ports.assess(commit.hash, review)
-    } finally {
-      if (run === ports.engagement()) await settleAssessment(ports, state, commit, isSettled)
-    }
-  })
-}
-
-/** What came of the look at a waiting commit's progress: done with, one try, or a wait that is Claude's doing. */
-export async function settleAssessment(ports: ReviewPorts, state: ReviewState, commit: Waiting, isSettled: boolean): Promise<void> {
-  state.assessRetryAt = null
-  if (isSettled) {
-    await ports.changeQueue(queue => withoutCommit(queue, commit.hash))
-  } else if (mayAsk(ports.health()) && ports.jobBlock('progress') === undefined) {
-    // Claude is answering, and nothing came of it all the same: that is one try.
-    await ports.changeQueue(queue => withAttempt(queue, commit.hash))
-    if (isSpent(state.waiting, commit.hash)) await ports.changeQueue(queue => withoutCommit(queue, commit.hash))
-    else state.assessRetryAt = (await ports.now()) + retryMs(state.waiting.commits.find(known => known.hash === commit.hash)?.attempts ?? 1)
-  }
-  // Otherwise it was Claude's doing, which is no try: it waits until Claude answers again.
-  state.isAssessing = false
-  await planReview(ports, state)
-}
-
 /**
  * Starts whatever the waiting commits need next, when nothing stands in the
  * way, and says in the Deep review tab what does when something stands.
@@ -318,11 +272,10 @@ export async function planReview(ports: ReviewPorts, state: ReviewState): Promis
   const plan = ports.deadline
   if (!ports.isActive() || state.waiting.commits.length === 0) {
     plan.cancel('review')
-    plan.cancel('assess')
 
     return
   }
-  const wanted = { wantsReview: settings.deepReview.isAfterCommit, wantsAssessment: settings.isProgressOn }
+  const wanted = { wantsReview: settings.deepReview.isAfterCommit }
   // Under these settings nothing is left to do for these.
   const settled = settledIn(state.waiting, wanted)
   if (settled.length > 0) await ports.changeQueue(queue => settled.reduce(withoutCommit, queue))
@@ -353,19 +306,4 @@ export async function planReview(ports: ReviewPorts, state: ReviewState): Promis
     }
   }
 
-  // The look at the person's progress, for the oldest commit whose review is done with. It runs beside the next review.
-  if (!state.isAssessing) {
-    const commit = nextToAssess(state.waiting, wanted)
-    if (commit === null) plan.cancel('assess')
-    else if (heldText(ports.health(), ports.pressure(), ports.jobBlock('progress'), null) !== '') {
-      if (reopens === null) plan.cancel('assess')
-      else plan.set('assess', reopens, () => planReview(ports, state))
-    } else if (state.assessRetryAt !== null && state.assessRetryAt > now) {
-      plan.set('assess', state.assessRetryAt, () => planReview(ports, state))
-    } else {
-      plan.cancel('assess')
-      state.assessRetryAt = null
-      startAssessment(ports, state, commit)
-    }
-  }
 }

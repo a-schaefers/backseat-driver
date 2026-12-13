@@ -9,7 +9,7 @@ import { PANE, SESSION, sessionTest, stubSession, typed } from './kit'
 type Session = ReturnType<typeof stubSession>
 
 const MEAN = 'def mean(xs):\n    return sum(xs) / len(xs)\n'
-const QUIET = { options: { explain: 'off', animated_persona: false, progress_report: false } } as const
+const QUIET = { options: { explain: 'off', animated_persona: false } } as const
 // The kit has no implementation of `$.ui.focus` ("no implementation for ui.focus"), so where j and k put the ring is
 // read from the debug log, which notes each move with the row it was for.
 const LOGGED = { 'debug.json': { on: true }, [MARKER]: 'Backseat Driver keeps its data here.' }
@@ -155,7 +155,7 @@ sessionTest('the same question is not sent twice before the conversation has ans
 })
 
 sessionTest('the keys row promises j and k only on a tab that offers them, and /backseat settings names them', QUIET, async ($, on) => {
-  // "j k move" on Growth, and "then Tab to it" in the answer to /backseat settings (the nineteenth ui-truth pass, 2026-10-07).
+  // "j k move" on Growth (now Profile), and "then Tab to it" in the answer to /backseat settings (the nineteenth ui-truth pass, 2026-10-07).
   const session = stubSession(on, { head: { 'stats.py': MEAN } })
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))

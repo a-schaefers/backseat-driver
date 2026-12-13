@@ -43,7 +43,7 @@ paths:
 
 ## Several sessions
 
-- One session drives a project (`lease.ts`, `projects/<id>/lease.json` `{ session, at }`): looks, reviews, assesses, keeps the journal, writes `view.json`. Renews every `LEASE_BEAT_MS` (20 s); `LEASE_TTL_MS` (60 s) unrenewed = free.
+- One session drives a project (`lease.ts`, `projects/<id>/lease.json` `{ session, at }`): looks, reviews, keeps the journal, writes `view.json`. Renews every `LEASE_BEAT_MS` (20 s); `LEASE_TTL_MS` (60 s) unrenewed = free.
   - `keepLease`: in `engage` after `startWatching` (needs the repo), on deadline `lease`, after `/clear`. Reads first; a waiter takes no lock while held. Claim/renew via `updateJson` under the store's lock: of two racers one wins.
   - `isDriver` gates `planScan`, `scan`, `look`, `planReview`, `reviewSince`, `maybeSurvey`, `planTimedReview`, `placeFirst`, `startJournal`, the `view.json` write, Explain's `mode` port (`on request`). True with no lease to hold (no repo, no data folder).
 - A non-driver is for the conversation (contract, tools, lookup on request, contested point). No journal of its own: `w`, `/backseat working`, the `working` tool write into `journal.json` (`sayWorking`, locked; driver merges, later wins); brief and `activity` glance read from it (`storedSeen`, no diffs).
@@ -52,7 +52,7 @@ paths:
 - Takeover (`startDriving`): a waiter looks again a beat later or at lease expiry if sooner (+ up to `LEASE_SLACK_MS`). Tree as it stands = baseline. Runs `engage` again (not fresh, `takesUp` ''), never only the watcher: `stopWatching` clears every deadline, the lease's own too.
 - Giving way (`stopDriving`): a driver finding the lease another's stops scanning/reviewing, writes its journal out.
 - Lease given back at switch-off and `session.end` except `clear`/`resume`. `/clear` gives a new id (no `session.start`); `LeaseState.holder` is the held id, and `claimed(lease, me, now, also)` treats it as this session.
-- Shared record (profiles, progress, lessons, all projects): `refreshShared` lists the two folders (`sharedFolders`) and lesson folders in play (`lessonsPrint`); on change rereads them (`loadLessons`), drops open notes on a topic hushed elsewhere, re-registers the reviewer. Before every prompt, and in the driver's scan at most every `SHARED_CHECK_MS` (5 s). It also rereads `findings.json` on change; any session may dismiss or restore an issue.
+- Shared record (profiles, all projects): `refreshShared` lists the profiles folder (`sharedFolders`); on change rereads it, drops open notes on a topic hushed elsewhere, re-registers the reviewer. Before every prompt, and in the driver's scan at most every `SHARED_CHECK_MS` (5 s). It also rereads `findings.json` on change; any session may dismiss or restore an issue.
 - `view.json` writer: only the driver of the project the caret is in (`refreshView`: `isDriver` and caret here, or no editor).
 - Not yet: two sessions both ask first-run questions if switched on before either is answered.
 - Verified: live (follower ran no `git status`; one reviewer per commit; `kill -9` driver, takeover 61 s after last renewal; a hush crossed projects; non-driver showed reviews at reload). Tests only (`lease.test.ts`): giving way after sleep, `/clear` while driving, hush-elsewhere note removal, review/dismiss/`w`/`/branch` in a non-driver.

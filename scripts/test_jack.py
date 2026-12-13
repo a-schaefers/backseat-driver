@@ -29,7 +29,7 @@ REPO = HERE.parent
 # A fullscreen terminal with the tutor's pane docked beside the conversation, cut down to twelve rows.
 DOCKED = """\
                                                     │                                                  ✕
- ▐▛███▛█   Claude Code v2.1.289                     │1: Play (1)  2: Review  3: Explain  4: Progress
+ ▐▛███▛█   Claude Code v2.1.289                     │1: Play (1)  2: Review  3: Explain  4: Profile
 ▝▜██████▀  Haiku 4.5 · Claude Pro                   │On. Watching for your next save.
  ▝▝   ▝▝   /tmp/ride                                │● No editor is connected.
                                                     │w: Working on adding a median function
@@ -43,7 +43,7 @@ DOCKED = """\
 """.split("\n")
 
 TEXTS = [
-    "1: Play (1)", "2: Review", "3: Explain", "4: Progress", "On. Watching for your next save.", "●", "No editor is connected.",
+    "1: Play (1)", "2: Review", "3: Explain", "4: Profile", "On. Watching for your next save.", "●", "No editor is connected.",
     "w: Working on", "adding a median function", "stats.py", "1", "✘ bug · line 6",
     "For even-length lists, median should average the two middle values, not take the upper one.", "e: explain", "l: look now",
 ]
@@ -96,9 +96,6 @@ class Numbers(unittest.TestCase):
         self.assertEqual(jack.ALIVE_MS, self.number("kernel/src/Kernel/Sessions.purs", "aliveMs"))
         self.assertEqual(jack.EDITOR_TTL_MS, self.number("plugin/core/editors.ts", "EDITOR_TTL_MS"))
         self.assertEqual(jack.LEASE_BEAT_MS, self.number("kernel/src/Kernel/Lease.purs", "beatMs"))
-        self.assertEqual(jack.PLACE_OBSERVATIONS, self.number("plugin/core/progress.ts", "PLACE_OBSERVATIONS"))
-        self.assertEqual(jack.PLACE_COMMITS, self.number("plugin/core/progress.ts", "PLACE_COMMITS"))
-        self.assertEqual(jack.PLACE_LINES, self.number("plugin/core/progress.ts", "PLACE_LINES"))
         self.assertEqual(jack.SHARED_CHECK_MS, self.number("plugin/hooks/register.tsx", "SHARED_CHECK_MS"))
         self.assertEqual(jack.PUSHED_SCAN_MS, self.number("kernel/src/Kernel/Sensor.purs", "pushedScanMs"))
         self.assertEqual(jack.EDITOR_LIVE_MS, self.number("plugin/core/following.ts", "EDITOR_LIVE_MS"))
@@ -228,7 +225,7 @@ class Screen(unittest.TestCase):
     def test_what_is_not_there_is_missed_and_the_top_of_the_pane_counts_most(self):
         gone = [row[:52] for row in DOCKED]
         head, rest = jack.missing_pieces(TEXTS, gone)
-        self.assertEqual(head, ["1: Play (1)", "2: Review", "3: Explain", "4: Progress", "On. Watching for your next save."])
+        self.assertEqual(head, ["1: Play (1)", "2: Review", "3: Explain", "4: Profile", "On. Watching for your next save."])
         self.assertIn("No editor is connected.", rest)
         # One mark says too little to be missed.
         self.assertNotIn("●", head + rest)
@@ -370,15 +367,16 @@ class Disagreements(unittest.TestCase):
         self.assertTrue(any(level == jack.NOTE and "is scrolled" in text for level, text in found), found)
 
     def test_a_tab_cut_off_its_row_is_not_a_scrolled_pane(self):
-        # The owner's 157-column terminal, 2026-10-06: Claude Code docked the pane at 46 columns and "6: Set" was cut off.
+        # The owner's 157-column terminal, 2026-10-06: Claude Code docked the pane at 46 columns and its last tab, "6: Set"
+        # then ("5: Set" since Growth and Lessons went, 2026-12-13), was cut off.
         told = state(self.now)
-        told["shown"]["pane"]["texts"] = ["1: Play", "2: Review", "3: Expl", "4: Growth", "5: Lessons", "6: Set", *TEXTS[4:]]
+        told["shown"]["pane"]["texts"] = ["1: Play", "2: Review", "3: Expl", "4: Profile", "5: Set", *TEXTS[4:]]
         told["shown"]["pane"]["columns"] = 46
         s = session(state=told)
-        cut = [row.replace("1: Play (1)  2: Review  3: Explain  4: Progress", "1: Play 2: Review 3: Expl 4: Growth 5: Lessons") for row in DOCKED]
+        cut = [row.replace("1: Play (1)  2: Review  3: Explain  4: Profile", "1: Play 2: Review 3: Expl 4: Profile") for row in DOCKED]
         found = bad(jack.check_session(world([s], now=self.now), s, cut))
         self.assertEqual(len(found), 1, found)
-        self.assertIn("“6: Set”", found[0])
+        self.assertIn("“5: Set”", found[0])
         self.assertIn("the row is cut, not scrolled", found[0])
 
     def test_a_keys_row_cut_short_of_its_hint(self):
@@ -571,12 +569,6 @@ class Disagreements(unittest.TestCase):
         told["pane"]["review"] = {"state": "done", "isUnseen": True}
         self.assertIn("calls for “Review (new)”", " ".join(bad(jack.check_strip_badges("aaaaaaaa", told))))
 
-    def test_a_growth_list_names_a_subject_once(self):
-        texts = ["Needed help with", "- output escaping: the play-by-play raised it 3 times", "- output escaping: you asked for it to be explained once", "What improved", "- output escaping: x"]
-        found = jack.check_growth_twice("aaaaaaaa", texts)
-        self.assertEqual(found, [(jack.NOTE, "aaaaaaaa's Growth tab lists “output escaping” twice in one list")])
-        self.assertEqual(jack.check_growth_twice("aaaaaaaa", texts[2:]), [])
-
     def test_a_narrow_pane_cuts_its_rows_and_a_cut_row_is_the_piece(self):
         # The owner's 23-column dock: "I've had a look around. HTML…" drawn as "_|o_o|_ I've had a loo…" (the eighth ui-truth pass, 2026-10-06).
         self.assertEqual(jack.piece_head(23), 13)
@@ -588,7 +580,7 @@ class Disagreements(unittest.TestCase):
         told = state(self.now)
         told["shown"]["pane"]["columns"] = 23
         told["shown"]["pane"]["texts"] = [*TEXTS[:7], "Working on:", "w: say what", "(not clear yet)", "l: look now", "_|o_o|_", line]
-        rows = ["1: Play (1)  2: Review", "3: Explain   4: Progress", "On. Watching for your", "●", "No editor is connected.", "Working on:", "w: say what", "(not clear yet)", "l: look now", "_|o_o|_ I've had a loo…"]
+        rows = ["1: Play (1)  2: Review", "3: Explain   4: Profile", "On. Watching for your", "●", "No editor is connected.", "Working on:", "w: say what", "(not clear yet)", "l: look now", "_|o_o|_ I've had a loo…"]
         s = session(state=told)
         self.assertEqual(bad(jack.check_session(world([s], now=self.now), s, rows)), [])
 
@@ -609,26 +601,14 @@ class Disagreements(unittest.TestCase):
         # At 23 columns the tab row was cut and the "Working on" value went missing under it (the eighth ui-truth pass, 2026-10-06).
         told = state(self.now)
         told["shown"]["pane"]["texts"] = [*TEXTS[:7], "Working on:", "includes/head.php, lines 24 to 35", "w: change", "e: explain", "No notes. Keep going."]
-        rows = ["1: Play (1) 2: Review 3:", "4: Growth 5: Lessons 6:", "On. Watching for your next save.", "●", "No editor is connected.", "Working on:   w: change", "e: explain", "No notes. Keep going."]
+        rows = ["1: Play (1) 2: Review 3:", "4: Profile 5: Set", "On. Watching for your next save.", "●", "No editor is connected.", "Working on:   w: change", "e: explain", "No notes. Keep going."]
         s = session(state=told)
         found = bad(jack.check_session(world([s], now=self.now), s, rows))
         self.assertTrue(any("not on its screen" in text for text in found), found)
         self.assertTrue(any("is squeezed as well: 1 piece(s) missing from its middle" in text and "includes/head.php, lines 24 to 35" in text for text in found), found)
 
-    def test_the_growth_tab_under_no_level_never_says_the_next_level(self):
-        told = state(self.now)
-        told["pane"]["tab"] = "profile"
-        told["pane"]["progress"] = {"records": [{"language": "php", "level": None}], "skipped": "", "busy": ""}
-        told["shown"]["pane"]["texts"] = [*TEXTS, "Not placed yet", "Next level: To reach junior, show small pieces of PHP that are correct."]
-        s = session(state=told)
-        found = bad(jack.check_session(world([s], now=self.now), s, DOCKED))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("the model's words for a level it was not given", found[0])
-        told["pane"]["progress"]["records"][0]["level"] = "junior"
-        self.assertEqual(bad(jack.check_session(world([s], now=self.now), s, DOCKED)), [])
-
     def test_the_pane_keys_against_what_it_draws(self):
-        # Owner, 2026-10-07: 1-6 open a tab, j and k walk the rows, Enter presses the one the ring is on.
+        # Owner, 2026-10-07: the digits open a tab (1-5 since 2026-12-13), j and k walk the rows, Enter presses the one the ring is on.
         told = {"shown": {"pane": {"texts": ["1: Play-by-play", "j: next", "k: previous"], "rowKeys": [], "isFocused": True}}}
         self.assertIn("“j: next” on a tab with no row to walk", " ".join(bad(jack.check_keys_walk("aaaaaaaa", told, None))))
         told["shown"]["pane"]["rowKeys"] = ["setting-a", "setting-b"]
@@ -652,20 +632,21 @@ class Disagreements(unittest.TestCase):
 
     def test_the_pane_keys_say_what_they_do(self):
         # The nineteenth ui-truth pass, 2026-10-07: two pairs under one label on Explain, "j k move" on Growth, a lesson's
-        # next step marked as a row, and /backseat settings sending the person to Tab.
+        # next step marked as a row (both tabs since removed: the Profile tab and a fold stand in for them here), and
+        # /backseat settings sending the person to Tab.
         explain = {"shown": {"pane": {"texts": ["j: next", "k: previous", "n: next", "p: previous", "▸ helper"], "rowKeys": ["explain-row-1", "explain-row-9"], "rowLabels": ["▸ helper", "main"], "isFocused": True}}}
         found = " ".join(bad(jack.check_keys_walk("aaaaaaaa", explain, None)))
         self.assertIn("offers j and n under one label, “next”", found)
         explain["shown"]["pane"]["texts"][2:4] = ["n: next symbol", "p: previous symbol"]
         self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", explain, None)), [])
-        growth = {"shown": {"pane": {"texts": ["4: Growth", "1–6 tabs · j k move · Enter presses · ↑↓ PgUp PgDn scroll · Esc back to the prompt."], "rowKeys": [], "rowLabels": [], "isFocused": True}}}
-        self.assertIn("says “j k move” on a tab that offers no j or k", " ".join(bad(jack.check_keys_walk("aaaaaaaa", growth, None))))
-        growth["shown"]["pane"]["texts"][1] = "1–6 tabs · ↑↓ PgUp PgDn scroll · Esc back to the prompt."
-        self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", growth, None)), [])
-        lesson = {"shown": {"pane": {"texts": ["s: start step 1", "▸ 1. One change per commit"], "rowKeys": [], "rowLabels": [], "isFocused": True}}}
-        self.assertIn("marks “▸ 1. One change per commit” as a row, and it cannot be pressed", " ".join(bad(jack.check_keys_walk("aaaaaaaa", lesson, None))))
-        lesson["shown"]["pane"]["texts"][1] = "→ 1. One change per commit"
-        self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", lesson, None)), [])
+        profile = {"shown": {"pane": {"texts": ["4: Profile", "1–5 tabs · j k move · Enter presses · ↑↓ PgUp PgDn scroll · Esc back to the prompt."], "rowKeys": [], "rowLabels": [], "isFocused": True}}}
+        self.assertIn("says “j k move” on a tab that offers no j or k", " ".join(bad(jack.check_keys_walk("aaaaaaaa", profile, None))))
+        profile["shown"]["pane"]["texts"][1] = "1–5 tabs · ↑↓ PgUp PgDn scroll · Esc back to the prompt."
+        self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", profile, None)), [])
+        fold = {"shown": {"pane": {"texts": ["2: Deep review", "▸ Jump to a place (3)"], "rowKeys": [], "rowLabels": [], "isFocused": True}}}
+        self.assertIn("marks “▸ Jump to a place (3)” as a row, and it cannot be pressed", " ".join(bad(jack.check_keys_walk("aaaaaaaa", fold, None))))
+        fold["shown"]["pane"]["texts"][1] = "Jump to a place (3)"
+        self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", fold, None)), [])
         said = {"said": [{"at": 1, "how": "command", "text": "The settings are in the pane. Click a row to see its options, or Ctrl+X Tab, then Tab to it and Enter."}], "shown": {"pane": {"texts": [], "rowKeys": [], "isFocused": False}}}
         self.assertIn("tells the person to use Tab", " ".join(bad(jack.check_keys_walk("aaaaaaaa", said, None))))
         said["said"][0]["text"] = "The settings are in the pane. Click a row to see its options, or Ctrl+X Tab, then j and k to it and Enter."
@@ -674,92 +655,7 @@ class Disagreements(unittest.TestCase):
         said["said"][0]["text"] = "minimized · click a name, or Ctrl+X Tab then Enter, to bring it back"
         self.assertEqual(bad(jack.check_keys_walk("aaaaaaaa", said, None)), [])
 
-    def test_the_growth_tabs_counts_against_its_records(self):
-        # "6.5 shown, 3.5 missed" were weights, and "8 of 8 observations" stood for fifteen (the seventeenth ui-truth pass, 2026-10-07).
-        seen = lambda commit, verdict, n: [{"commit": commit, "verdict": verdict, "skill": f"s{i}", "level": "junior", "weight": 0.5} for i in range(n)]
-        record = {"language": "shell", "level": None, "linesRead": 31, "observations": seen("a", "shown", 10) + seen("b", "missed", 5)}
-        weights = ["Counted: own commits: 6.5 shown, 3.5 missed.", "From your commits alone: not placed yet, 8 of 8 observations, from 2 of 3 commits, 31 of 80 lines read"]
-        found = bad(jack.check_growth_counts("aaaaaaaa", weights, [record]))
-        self.assertEqual(len(found), 2, found)
-        self.assertIn("weights read as counts", found[0])
-        self.assertIn("“8 of 8 observations”: a figure capped at the bar", found[1])
-        counts = ["Counted: own commits: 10 shown, 5 missed (weighing 6.5 and 3.5).", "From your commits alone: not placed yet, 15 observations (8 needed), from 2 of 3 commits, 31 of 80 lines read"]
-        self.assertEqual(bad(jack.check_growth_counts("aaaaaaaa", counts, [record])), [])
-        self.assertIn("“39 of 80 lines read”, and no record it draws has 39", " ".join(bad(jack.check_growth_counts("aaaaaaaa", [counts[1].replace("31 of", "39 of")], [record]))))
-        self.assertIn("“16 observations”, and no record it draws has 16", " ".join(bad(jack.check_growth_counts("aaaaaaaa", [counts[1].replace("15 obs", "16 obs")], [record]))))
-        # Through the session, on the Growth tab.
-        told = state(self.now)
-        told["pane"]["tab"] = "profile"
-        told["pane"]["progress"] = {"records": [record], "skipped": "", "busy": ""}
-        told["shown"]["pane"]["texts"] = [*TEXTS, *weights]
-        s = session(state=told)
-        self.assertTrue(any("weights read as counts" in text for text in bad(jack.check_session(world([s], now=self.now), s, DOCKED))))
-
-    def test_the_lines_read_against_git(self):
-        # bashscripts' 31 non-blank lines read as 39 (the seventeenth ui-truth pass, 2026-10-07).
-        root = pathlib.Path(self.tmp.name) / "repo"
-        root.mkdir()
-        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
-        subprocess.run(["git", "init", "-q", str(root)], check=True, env=env)
-        (root / "play.sh").write_text("#!/bin/sh\n\necho hi\n\n\necho bye\n")
-        (root / "notes.md").write_text("words\n")
-        subprocess.run(["git", "-C", str(root), "add", "."], check=True, env=env)
-        subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", "Add play"], check=True, env=env)
-        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-        self.project(str(root), {})
-        record = {"v": 1, "language": "shell", "level": None, "history": [], "report": None, "assessed": [head], "linesRead": 6}
-        (self.home / "progress").mkdir(parents=True, exist_ok=True)
-        write = lambda **over: (self.home / "progress" / "shell.json").write_text(json.dumps({**record, **over}))
-        write()
-        self.assertEqual(jack.lines_recount(self.home, record), (3, str(root)))
-        notes = [text for level, text in jack.check_progress_files(self.home) if level == jack.NOTE and "older recount" in text]
-        self.assertEqual(len(notes), 1, notes)
-        self.assertIn("has read 6 line(s)", notes[0])
-        self.assertIn("add 3 non-blank", notes[0])
-        write(isLinesNonBlank=True)
-        self.assertIn("add 3 non-blank line(s) of shell", " ".join(bad(jack.check_progress_files(self.home))))
-        write(isLinesNonBlank=True, linesRead=3)
-        self.assertEqual([text for level, text in jack.check_progress_files(self.home) if level != jack.FINE], [])
-        # A commit no repository here has: nothing can be said of its lines.
-        write(isLinesNonBlank=True, assessed=["f" * 40])
-        self.assertEqual(bad(jack.check_progress_files(self.home)), [])
-
-    def test_the_progress_files_against_themselves(self):
-        home = pathlib.Path(self.tmp.name) / "home2"
-        (home / "progress").mkdir(parents=True)
-        placed = [{"from": None, "to": "beginner", "at": 1000}]
-        write = lambda **record: (home / "progress" / "shell.json").write_text(json.dumps({"v": 1, "language": "shell", "history": placed, **record}))
-        # Never placed, with the model's words for the level it proposed: the Growth tab would say "Not placed yet" over them.
-        (home / "progress" / "php.json").write_text(json.dumps({"v": 1, "language": "php", "level": None, "history": [], "report": {"why": "", "next": "To reach junior, show more.", "at": 3000}, "withdrawnAt": 0}))
-        words = [text for level, text in jack.check_progress_files(home) if level == jack.NOTE and "php.json" in text]
-        self.assertEqual(len(words), 1, words)
-        self.assertIn("keeps the model's words for the level it proposed", words[0])
-        self.assertIn("a session with php in play mends the file", words[0])
-        self.assertEqual([text for level, text in jack.check_progress_files(home) if level == jack.BAD and "php.json" in text], [])
-        (home / "progress" / "php.json").write_text(json.dumps({"v": 1, "language": "php", "level": None, "history": [], "report": {"why": "", "next": "", "working": ["forms"], "at": 3000}, "withdrawnAt": 0}))
-        self.assertEqual([text for level, text in jack.check_progress_files(home) if level != jack.FINE and "php.json" in text], [])
-        # Its praise under no level is the same (the ninth ui-truth pass, 2026-10-07).
-        (home / "progress" / "php.json").write_text(json.dumps({"v": 1, "language": "php", "level": None, "history": [], "report": {"why": "", "next": "", "encouragement": "You went straight to splitting code across files.", "at": 3000}, "withdrawnAt": 0}))
-        self.assertTrue(any(level == jack.NOTE and "or its praise" in text for level, text in jack.check_progress_files(home) if "php.json" in text))
-        # Withdrawn by a copy from before withdrawals were marked: the report written under the level is the placement's.
-        write(level=None, report={"why": "Gaps keep it at beginner.", "at": 2000}, withdrawnAt=0)
-        found = bad(jack.check_progress_files(home))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("has no level and still the report of the placement withdrawn", found[0])
-        # Marked withdrawn, with the report from before: the same. With a report written since, without the model's
-        # words for a level (the tutor drops them under no level): an unplaced record's own.
-        write(level=None, report={"why": "Gaps keep it at beginner.", "at": 2000}, withdrawnAt=3000)
-        self.assertEqual(len(bad(jack.check_progress_files(home))), 1)
-        write(level=None, report={"why": "", "next": "", "working": ["edge cases"], "at": 4000}, withdrawnAt=3000)
-        self.assertEqual(bad(jack.check_progress_files(home)), [])
-        write(level=None, report={"why": "No level yet: four of eight observations.", "at": 4000}, withdrawnAt=3000)
-        self.assertEqual(bad(jack.check_progress_files(home)), [])
-        self.assertTrue(any(level == jack.NOTE and "keeps the model's words" in text for level, text in jack.check_progress_files(home)))
-        write(level="junior", report=None)
-        self.assertIn("is at junior and its history last reached beginner", bad(jack.check_progress_files(home))[0])
-        write(level=None, report=None)
-        self.assertEqual(bad(jack.check_progress_files(home)), [])
-        shutil.rmtree(home)
+    def test_code_words_are_compared_without_their_backticks(self):
         # A note's code words keep their backticks on the screen and lose them in the piece: both sides alike.
         self.assertTrue(jack.is_on_screen("`held` is read before two awaits, then `known.set`", ["    `held` is read before two awaits, then `known.set` is called"]))
         self.assertTrue(jack.is_on_screen("held is read before two awaits", ["`held` is read before two awaits"]))
@@ -1323,7 +1219,7 @@ class Cache(unittest.TestCase):
         self.write(self.folder / "journal.json", journal, 120_000)
         self.assertEqual(bad(self.found(self.told(True, working=blank))), [])
 
-    def test_the_commits_waiting_and_the_level(self):
+    def test_the_commits_waiting(self):
         commits = [{"hash": "1" * 40, "title": "Later", "at": self.now, "isReviewed": False, "attempts": 0},
                    {"hash": "2" * 40, "title": "Done", "at": self.now, "isReviewed": True, "attempts": 0}]
         self.write(self.folder / "queue.json", {"v": 1, "commits": commits}, 60_000)
@@ -1334,27 +1230,6 @@ class Cache(unittest.TestCase):
         self.assertEqual(bad(self.found(self.told(False, review={**review, "waiting": 1}))), [])
         # The driver's count is held against the file in check_world, from memory, not from the pane.
         self.assertEqual(bad(self.found(self.told(True, review=review))), [])
-
-        self.write(self.home / "progress" / "python.json", {"v": 1, "language": "python", "level": "junior", "observations": []}, 60_000)
-        # A confirmed level: only the file is held against it (a provisional one under the bar is the next test's).
-        records = {"records": [{"language": "python", "level": "beginner", "isProvisional": False, "observations": []}]}
-        found = bad(self.found(self.told(True, progress=records)))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("places python at beginner, and progress/python.json says junior", found[0])
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [{"language": "python", "level": "junior", "isProvisional": False}]}))), [])
-        self.write(self.home / "progress" / "python.json", {"v": 1, "language": "python", "level": "mid"}, 5_000)
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [{"language": "python", "level": "junior", "isProvisional": False}]}))), [])
-
-    def test_a_level_the_bar_does_not_support(self):
-        thin = {"records": [{"language": "shell", "level": "beginner", "isProvisional": True, "linesRead": 0,
-                             "observations": [{"commit": c, "skill": "s"} for c in "aaaaabbbbbccccc"]}]}
-        found = bad(self.found(self.told(True, progress=thin)))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("places shell at beginner (provisional) on 15 observation(s) from 3 commit(s) and 0 line(s) read", found[0])
-        # Placed with the lines read, or confirmed, or withdrawn: nothing against it.
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [{**thin["records"][0], "linesRead": 80}]}))), [])
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [{**thin["records"][0], "isProvisional": False}]}))), [])
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [{**thin["records"][0], "level": None}]}))), [])
 
     def test_the_first_look_around_counts_in_the_history(self):
         (self.folder / "project.json").write_text(json.dumps({"v": 1, "root": self.root, "isSurveyed": True,
@@ -1368,28 +1243,12 @@ class Cache(unittest.TestCase):
         shown = {"state": "done", "subject": jack.SURVEY_SUBJECT, "text": "A look around.", "older": [{}]}
         self.assertEqual(bad(self.found(self.told(True, review=shown))), [])
 
-    def test_the_latest_reviewed_commit_counts_somewhere_or_the_tab_says_why(self):
-        full = "a83b842d7f0e6c1b2a3f4e5d6c7b8a9f0e1d2c3b"
-        self.write(self.folder / "reviews.json", [{"commit": "a83b842", "subject": "commit a83b842: fail loudly", "at": self.now - 7_200_000, "text": "Two lines."}], 60_000)
-        shown = {"state": "done", "subject": "commit a83b842: fail loudly", "text": "Two lines.", "older": [{}]}
-        # Not assessed, not waiting, and nothing says why.
-        found = bad(self.found(self.told(True, review=shown, progress={"records": [], "skipped": "", "busy": ""})))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("says nothing of commit a83b842, which the Deep review tab reviewed", found[0])
-        # The tab says why: fine. Assessed in a record, or waiting: fine too.
-        self.assertEqual(bad(self.found(self.told(True, review=shown, progress={"records": [], "skipped": "Commit a83b842 is too small to say anything about your progress.", "busy": ""}))), [])
-        self.write(self.home / "progress" / "shell.json", {"v": 1, "language": "shell", "level": None, "assessed": [full], "observations": []}, 60_000)
-        self.assertEqual(bad(self.found(self.told(True, review=shown, progress={"records": [], "skipped": "", "busy": ""}))), [])
-        (self.home / "progress" / "shell.json").unlink()
-        self.write(self.folder / "queue.json", {"v": 1, "commits": [{"hash": full, "title": "fail loudly", "at": self.now, "isReviewed": True, "attempts": 0}]}, 60_000)
-        self.assertEqual(bad(self.found(self.told(True, review=shown, progress={"records": [], "skipped": "", "busy": ""}))), [])
-
     def test_a_review_of_another_day_drawn_as_todays(self):
         last_night = self.now - 24 * 3_600_000
         review = {"state": "done", "subject": "commit a83b842: fail loudly", "text": "Two lines.", "older": [{"subject": "commit a83b842: fail loudly", "at": last_night}]}
         self.write(self.folder / "reviews.json", [{"commit": "a83b842", "subject": "commit a83b842: fail loudly", "at": last_night, "text": "Two lines."}], 60_000)
         bare = jack.clock(last_night)[:5]
-        told = self.told(True, review=review, tab="review", progress={"records": [], "skipped": "Commit a83b842 is too small to say anything about your progress.", "busy": ""})
+        told = self.told(True, review=review, tab="review")
         told["shown"]["pane"]["texts"] = [*TEXTS, f"▸ Review 1 of 1 · {bare}", f"❯ {bare}  Commit a83b842: fail loudly"]
         found = bad(self.found(told))
         self.assertEqual(len(found), 1, found)
@@ -1401,24 +1260,6 @@ class Cache(unittest.TestCase):
         self.assertTrue(jack.day_clock(last_night, self.now).startswith("yesterday "))
         self.assertEqual(jack.day_clock(self.now - 60_000, self.now), jack.clock(self.now - 60_000))
         self.assertIn(",", jack.day_clock(self.now - 3 * 24 * 3_600_000, self.now))
-
-    def test_watched_files_of_a_commit_that_did_not_count(self):
-        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
-        subprocess.run(["git", "init", "-q", self.root], check=True, env=env)
-        (pathlib.Path(self.root) / "stats.py").write_text("x = 1\n")
-        subprocess.run(["git", "-C", self.root, "add", "stats.py"], check=True, env=env)
-        subprocess.run(["git", "-C", self.root, "commit", "-q", "-m", "Add stats"], check=True, env=env)
-        short = subprocess.run(["git", "-C", self.root, "rev-parse", "--short=7", "HEAD"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-        self.write(self.folder / "watched.json", {"v": 1, "paths": ["stats.py", "other.py"], "skipped": f"Commit {short} does not count toward your progress: it names a co-author."}, 60_000)
-        found = bad(self.found(self.told(True, progress={"records": [], "skipped": "", "busy": ""})))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn(f"keeps 1 watched file(s) of commit {short}, which did not count: stats.py", found[0])
-        # Saved since that commit, it is watched for the next one.
-        later = time.time() + 120
-        os.utime(pathlib.Path(self.root) / "stats.py", (later, later))
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [], "skipped": "", "busy": ""}))), [])
-        self.write(self.folder / "watched.json", {"v": 1, "paths": ["other.py"], "skipped": f"Commit {short} does not count toward your progress: it names a co-author."}, 60_000)
-        self.assertEqual(bad(self.found(self.told(True, progress={"records": [], "skipped": "", "busy": ""}))), [])
 
     def test_what_was_said_comes_from_the_log_when_a_reload_emptied_the_ring(self):
         debug = pathlib.Path(self.tmp.name) / "debug" / "20261006-000000-aaaaaaaa"
@@ -1521,27 +1362,6 @@ class Cache(unittest.TestCase):
         found = jack.check_session(world([s], [self.home], self.now), s, DOCKED)
         self.assertTrue(any("follows emacs's caret: stats.py:18" in text for _, text in found), found)
 
-    def test_head_with_no_review_is_accounted_for_by_the_growth_tab(self):
-        # An import of 385 files, the owner's first commit in a project, skipped silently (the ninth ui-truth pass, 2026-10-07).
-        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "me@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "me@x",
-               "GIT_AUTHOR_DATE": f"@{self.now // 1000 - 3600} +0000", "GIT_COMMITTER_DATE": f"@{self.now // 1000 - 3600} +0000"}
-        subprocess.run(["git", "init", "-q", self.root], check=True, env=env)
-        (pathlib.Path(self.root) / "stats.py").write_text("x = 1\n")
-        subprocess.run(["git", "-C", self.root, "add", "stats.py"], check=True, env=env)
-        subprocess.run(["git", "-C", self.root, "commit", "-q", "-m", "First commit"], check=True, env=env)
-        short = subprocess.run(["git", "-C", self.root, "rev-parse", "--short=7", "HEAD"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-        told = self.told(True, progress={"identity": ["me@x"], "records": [], "skipped": "", "busy": ""})
-        found = bad(self.found(told))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn(f"says nothing of HEAD {short}, the person's own commit of", found[0])
-        told["pane"]["progress"]["skipped"] = f"Commit {short} does not count toward your progress: it adds 143875 lines in 385 files at once."
-        found = self.found(told)
-        self.assertEqual(bad(found), [])
-        self.assertTrue(any(f"accounts for HEAD {short}" in text for _, text in found), found)
-        # Someone else's commit, or one just made: nothing is asked.
-        told["pane"]["progress"] = {"identity": ["other@x"], "records": [], "skipped": "", "busy": ""}
-        self.assertEqual(bad(self.found(told)), [])
-
     def test_an_insight_credited_to_a_review_the_tab_does_not_have(self):
         (pathlib.Path(self.root) / "stats.py").write_text("x = 1\n")
         told = self.told(True, explain={"status": "fresh", "spot": {"path": "stats.py", "line": 1}, "target": None, "detail": None, "insights": ["Table names are built from suffixes. (deep review of 570e787)"]})
@@ -1569,32 +1389,6 @@ class Cache(unittest.TestCase):
         # A report from an editor that is gone says nothing.
         (self.home / "editors" / "emacs-1.json").write_text(json.dumps({**report, "at": self.now - 600_000}))
         self.assertEqual(jack.check_editor_roots(self.home, self.now), [])
-
-    def test_a_skip_line_that_counts_a_patch_cut_by_the_host(self):
-        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "me@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "me@x"}
-        subprocess.run(["git", "init", "-q", self.root], check=True, env=env)
-        # A patch past the 4 MiB the host keeps: one vendored file of a hundred thousand lines.
-        (pathlib.Path(self.root) / "viewer.js").write_text("".join(f"var v{i} = {i};\n" for i in range(220_000)))
-        (pathlib.Path(self.root) / "stats.py").write_text("x = 1\n")
-        subprocess.run(["git", "-C", self.root, "add", "."], check=True, env=env)
-        subprocess.run(["git", "-C", self.root, "commit", "-q", "-m", "Import the viewer"], check=True, env=env)
-        short = subprocess.run(["git", "-C", self.root, "rev-parse", "--short=7", "HEAD"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-        full = subprocess.run(["git", "-C", self.root, "rev-parse", "HEAD"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-        self.assertGreater(jack.patch_size(self.root, short) or 0, jack.OUTPUT_CAP)
-        self.assertIsNone(jack.patch_size(self.root, "0" * 40))
-        told = self.told(True, progress={"identity": ["me@x"], "records": [], "skipped": f"Commit {short} does not count toward your progress: it adds 5400 lines in 16 files at once, which reads as an import or generated code.", "busy": ""})
-        found = bad(self.found(told))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn(f"counts commit {short}'s patch as whole, and it is 4 MiB", found[0])
-        # Said as a floor, as the tutor says it since: nothing against it.
-        told["pane"]["progress"]["skipped"] = f"Commit {short} does not count toward your progress: it adds more than 5400 lines in 16 files at once, which reads as an import or generated code."
-        self.assertEqual(bad(self.found(told)), [])
-        # A record that assessed the commit judged it on part of its code.
-        (self.home / "progress").mkdir(exist_ok=True)
-        (self.home / "progress" / "javascript.json").write_text(json.dumps({"v": 1, "language": "javascript", "level": None, "history": [], "report": None, "assessed": [full], "observations": [], "withdrawnAt": 0}))
-        found = bad(self.found(told))
-        self.assertEqual(len(found), 1, found)
-        self.assertIn(f"assessed commit {short} on a patch of 4 MiB", found[0])
 
     def test_the_working_on_time_against_the_journal(self):
         # "100% of the last 10 minutes in the editor" for seven seconds (the twelfth ui-truth pass, 2026-10-07).
@@ -1810,15 +1604,6 @@ class Cache(unittest.TestCase):
             jack.print_home_checks(world([s], [self.home], self.now))
         self.assertIn("--- HOME CHECKS", out.getvalue())
         self.assertIn("says no root for", out.getvalue())
-        # "provisional" is a level's word, as the pane draws it: a record with none is "not placed", plain.
-        self.write(self.home / "progress" / "shell.json", {"v": 1, "language": "shell", "level": None, "isProvisional": True, "observations": []}, 60_000)
-        told["pane"]["progress"] = {"records": [{"language": "shell", "level": None, "isProvisional": True, "observations": []}]}
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            jack.print_bundle(world([s], [self.home], self.now), s)
-        self.assertIn("growth: shell not placed · 0 observations", out.getvalue())
-        self.assertIn("progress/shell.json (written 60s ago): level none · 0 observations", out.getvalue())
-        self.assertNotIn("not placed (provisional)", out.getvalue())
         for heading in ("=== SESSION aaaaaaaa", "--- SCREEN", "cannot be seen", "--- WHAT IT SAYS IT DRAWS", "--- THE PANE'S STATE", "--- THE CACHE ON DISK", "--- SAID LATELY", "--- CHECKS"):
             self.assertIn(heading, page)
         self.assertIn("review: state done · subject “commit abc1234: Add mean”", page)
@@ -1893,14 +1678,14 @@ class ToldAndBelieved(unittest.TestCase):
         told["shown"]["minimized"] = True
         told["shown"]["pane"] = None
         told["pane"]["notes"] = [{"id": 1}, {"id": 2}]
-        strip = ["▸ Backseat", "Play (2)", "Review", "Explain", "Growth", "Lessons", "Settings"]
+        strip = ["▸ Backseat", "Play (2)", "Review", "Explain", "Profile", "Settings"]
         told["shown"]["band"] = {"at": self.now - 3000, "placement": "", "columns": 120, "texts": strip}
         s = session(state=told)
         found = jack.check_session(world([s], now=self.now), s, None)
         self.assertEqual(bad(found), [])
         self.assertTrue(any(level == jack.NOTE and "minimized" in text for level, text in found))
         # The strip is looked for on the screen, not the pane that is no longer there.
-        on_screen = ["  ▸ Backseat  Play (2)  Review  Explain  Growth  Lessons  Settings  minimized", "❯ "]
+        on_screen = ["  ▸ Backseat  Play (2)  Review  Explain  Profile  Settings  minimized", "❯ "]
         self.assertEqual(bad(jack.check_session(world([s], now=self.now), s, on_screen)), [])
         self.assertTrue(any("not on its screen" in text or "is not" in text for text in bad(jack.check_session(world([s], now=self.now), s, ["❯ "]))))
 
@@ -2101,33 +1886,6 @@ class NoLookYet(unittest.TestCase):
         # A last look on record, and the tab saying what it should.
         told = {"shown": {"pane": {"texts": ["No notes. Keep going."]}}, "pane": {"watch": {"lastLookAt": 5000}}}
         self.assertEqual(jack.check_no_look_yet("aaaaaaaa", told, records[:3]), [])
-
-
-class Lately(unittest.TestCase):
-    """The commits the Growth tab cites under "Lately", against the repositories of the projects they name (the
-    sixteenth ui-truth pass, 2026-10-07: php-hello's commit from before the repository was made again)."""
-
-    def test_a_commit_no_repository_here_has(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"}
-            home = pathlib.Path(tmp) / "home"
-            ride = pathlib.Path(tmp) / "php-hello"
-            ride.mkdir()
-            subprocess.run(["git", "init", "-q", str(ride)], check=True, env=env)
-            (ride / "index.php").write_text("<?php echo 1;\n")
-            subprocess.run(["git", "-C", str(ride), "add", "-A"], check=True, env=env)
-            subprocess.run(["git", "-C", str(ride), "commit", "-q", "-m", "Hello"], check=True, env=env)
-            head = subprocess.run(["git", "-C", str(ride), "rev-parse", "HEAD"], check=True, env=env, capture_output=True, text=True).stdout.strip()
-            folder = home / "projects" / jack.project_id(str(ride))
-            folder.mkdir(parents=True)
-            (folder / "project.json").write_text(json.dumps({"v": 1, "root": str(ride)}))
-            now = jack.now_ms()
-            seen = lambda commit: {"commit": commit, "project": "php-hello", "at": 1, "skill": "includes", "verdict": "shown", "level": "beginner", "weight": 0.5, "note": "Split the output."}
-            told = {"pane": {"progress": {"records": [{"language": "php", "observations": [seen(head)]}]}}}
-            self.assertEqual(jack.check_lately("aaaaaaaa", told, world([], [home], now)), [])
-            told["pane"]["progress"]["records"][0]["observations"] = [seen("937fd34" + "0" * 33)]
-            found = jack.check_lately("aaaaaaaa", told, world([], [home], now))
-            self.assertTrue(any(level == jack.NOTE and "cites commit 937fd34 in php-hello" in text for level, text in found), found)
 
 
 class StateWords(unittest.TestCase):

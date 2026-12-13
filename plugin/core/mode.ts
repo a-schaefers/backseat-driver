@@ -65,8 +65,8 @@ export const HELP = [
   '  /backseat help        this list',
   '',
   'In the tutor. Ctrl+X Tab or a click gives it the keyboard, and Esc gives it back:',
-  '  1 to 6    switch tabs: 4 Growth, 5 Lessons, 6 Settings, where a row opens its options',
-  '  j k       move down and up the rows of the tab: notes, issues, the outline, reviews, lessons, settings',
+  '  1 to 5    switch tabs: 4 Profile, 5 Settings, where a row opens its options',
+  '  j k       move down and up the rows of the tab: notes, issues, the outline, reviews, settings',
   '  Enter     press the row j and k are on: open it, pick it, fold it',
   '  ↑ ↓       scroll the tab a row; PgUp PgDn a page',
   '  x         put the pane away as a strip above the prompt; a click on the strip, or /backseat, brings it back',
@@ -79,13 +79,12 @@ export const HELP = [
   '  n p e     in Explain: next symbol, previous symbol, ask about this one',
   '  w         say what you are working on',
   '  q         answer the questions again',
-  '  s c b     in Lessons: start the next step, mark it done yourself, back to the list',
   '',
   'The models, thinking levels, pacing, the voice and the engineering persona are in the Settings tab, and in /config: search for "backseat".',
 ].join('\n')
 
 /** What `/backseat settings` says while the tutor is off, when there is no pane to show them in. */
-export const SETTINGS_OFF = 'Backseat Driver is off. Its settings are in /config (search for "backseat"), or run /backseat and press 6 in the tutor.'
+export const SETTINGS_OFF = 'Backseat Driver is off. Its settings are in /config (search for "backseat"), or run /backseat and press 5 in the tutor.'
 
 /** What `/backseat help` prints, with a first line about a word that is not a command. */
 export function helpText(unknown?: string): string {

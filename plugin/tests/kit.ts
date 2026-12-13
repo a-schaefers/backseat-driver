@@ -7,9 +7,17 @@ import type { AgentSpec, ConfigRow, ModelCompleteRequest, On, RenderElement, Too
 /** A model request as the kit records it: the prompt as one string, however it was sent (2.1.292 takes blocks too). */
 type Asked = Omit<ModelCompleteRequest, 'prompt'> & { prompt: string }
 
+/** A block's text, or a message's (2.1.346 takes messages too): its text blocks' joined. Anything else has none. */
+function partText(part: object): string {
+  if ('text' in part && typeof part.text === 'string') return part.text
+  if ('content' in part && Array.isArray(part.content)) return part.content.map((block: object) => (typeof block === 'object' && block !== null ? partText(block) : '')).join('')
+
+  return ''
+}
+
 /** The request's prompt as the model reads it: the blocks' text joined, in order. */
 function promptText(prompt: ModelCompleteRequest['prompt']): string {
-  return typeof prompt === 'string' ? prompt : prompt.map(block => block.text).join('')
+  return typeof prompt === 'string' ? prompt : (prompt as readonly object[]).map(partText).join('')
 }
 import { mock, test } from 'claude-code/testing'
 import type { TestBody, TestOptions, TestRest } from 'claude-code/testing'
@@ -283,13 +291,6 @@ export function stubSession(on: On, options: StubOptions = {}) {
     lookups: [] as Asked[],
     lookupReplies: [] as string[],
     lookupAnswers: [] as { when: string; reply: string }[],
-    /** The progress assessments the plugin asked for, and the replies queued for them. With none queued, nothing is seen. */
-    assessments: [] as Asked[],
-    assessmentReplies: [] as string[],
-    /** Queues the reply to the next progress assessment. */
-    assess(reply: unknown) {
-      session.assessmentReplies.push(typeof reply === 'string' ? reply : JSON.stringify(reply))
-    },
     clock: mock.clock(on),
     /** Saves a file in the working tree, as the user's editor would. */
     write(path: string, text: string) {
@@ -354,7 +355,7 @@ export function stubSession(on: On, options: StubOptions = {}) {
      * How the next requests to a model go wrong, in order: one of Claude Code's words for an
      * API error (`overloaded`, `rate_limit`, `server_error`, `authentication_failed`,
      * `model_not_found`), or `offline`, `timeout` or `empty`. As it stands it is for whichever
-     * job asks next. `look:overloaded`, `explain:...` or `progress:...` is for that job's next request.
+     * job asks next. `look:overloaded` or `explain:...` is for that job's next request.
      */
     failing: [] as string[],
     /** Claude Code's id for this session. `/clear` gives a session another: a test sets it and fires `classic.SessionStart`. */
@@ -363,7 +364,7 @@ export function stubSession(on: On, options: StubOptions = {}) {
     surfaces: ['terminal'] as ('terminal' | 'desktop' | 'mobile' | 'vscode')[],
     /** When the session's conversation first began, which a fork and a resume of it share. */
     born: 0,
-    /** The jobs (`look`, `explain`, `progress`) whose model requests stay open, as a slow model's do, until `release()`. */
+    /** The jobs (`look`, `explain`) whose model requests stay open, as a slow model's do, until `release()`. */
     stalled: [] as string[],
     /** The answers held back for those requests. */
     held: [] as (() => void)[],
@@ -441,7 +442,7 @@ export function stubSession(on: On, options: StubOptions = {}) {
       else session.lookupAnswers.push({ when, reply: text })
     },
     /** From now on this job's model requests stay open until `release()`. */
-    stall(job: 'look' | 'explain' | 'progress') {
+    stall(job: 'look' | 'explain') {
       session.stalled.push(job)
     },
     /** Answers every request that was held open, and holds none from now on. */
@@ -514,7 +515,6 @@ export function stubSession(on: On, options: StubOptions = {}) {
     if (e.path.endsWith('/prompts/play-by-play.md')) return { value: 'PLAY-BY-PLAY INSTRUCTIONS\n' }
     if (e.path.endsWith('/prompts/deep-review.md')) return { value: 'DEEP REVIEW INSTRUCTIONS\n' }
     if (e.path.endsWith('/prompts/explain.md')) return { value: 'EXPLAIN INSTRUCTIONS\n' }
-    if (e.path.endsWith('/prompts/progress.md')) return { value: 'PROGRESS INSTRUCTIONS\n' }
     if (e.path.endsWith('/prompts/speech-bubble.md')) return { value: 'SPEECH BUBBLE INSTRUCTIONS\n' }
     for (const [suffix, text] of Object.entries(options.pluginFiles ?? {})) {
       if (e.path.endsWith(suffix)) return { value: text }
@@ -829,18 +829,12 @@ export function stubSession(on: On, options: StubOptions = {}) {
 
       return { value: { isAnswered: false as const, reason: 'api-error' as const, status, error: (failure === 'offline' ? 'unknown' : failure) as never, usage: none } }
     }
-    const job = e.system?.startsWith('PROGRESS INSTRUCTIONS') === true ? 'progress' : e.system?.startsWith('EXPLAIN INSTRUCTIONS') === true ? 'explain' : 'look'
+    const job = e.system?.startsWith('EXPLAIN INSTRUCTIONS') === true ? 'explain' : 'look'
     const answer = () => {
       const queued = session.failing.findIndex(entry => !entry.includes(':') || entry.startsWith(`${job}:`))
       const failure = queued === -1 ? undefined : session.failing.splice(queued, 1)[0]?.replace(/^[a-z]+:/, '')
       // Claude Code refusing to send at all, as for a blocked model: the call rejects.
       if (failure === 'refused') throw new Error('refused')
-      if (job === 'progress') {
-        if (failure !== undefined) return refused(failure)
-        const text = session.assessmentReplies.shift() ?? '{"observations": [], "level": null}'
-
-        return { value: { isAnswered: true as const, text, usage: USAGE } }
-      }
       if (job === 'explain') {
         if (failure !== undefined) return refused(failure)
         const text =
@@ -856,8 +850,7 @@ export function stubSession(on: On, options: StubOptions = {}) {
     }
     // Recorded when it is asked, whenever it is answered.
     const asked: Asked = { ...e, prompt: promptText(e.prompt) }
-    if (job === 'progress') session.assessments.push(asked)
-    else if (job === 'explain') session.lookups.push(asked)
+    if (job === 'explain') session.lookups.push(asked)
     else session.requests.push(asked)
     if (!session.stalled.includes(job)) return answer()
 

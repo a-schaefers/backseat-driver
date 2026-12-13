@@ -36,7 +36,6 @@ test('readSettings applies the documented defaults to empty options', async () =
   expect(readSettings({})).toEqual({
     persona: { voice: 'default', engineering: 'default' },
     isAnimated: true,
-    isProgressOn: true,
     isUpdateCheckOn: true,
     editorCommand: '',
     playByPlay: {
@@ -220,24 +219,16 @@ test('changedFields lists what a reload changed, a value left to its default inc
   expect(changedFields({ animated_persona: true }, {})).toEqual(['animated_persona'])
   // The load before a setting was retired had its default; the one after has nothing. That is no change.
   expect(changedFields({ voice: 'knuth', burn_tokens: false }, { voice: 'knuth' })).toEqual([])
+  expect(changedFields({ voice: 'knuth', progress_report: true }, { voice: 'knuth' })).toEqual([])
 })
 
 test('catchUp starts the work that otherwise waits for the next switch-on', async () => {
-  const off = readSettings({ update_check: false, progress_report: false, deep_review_after_commit: false })
-  expect(catchUp(off, readSettings({ progress_report: false, deep_review_after_commit: false }))).toEqual({
-    isUpdateCheck: true,
-    isPlacement: false,
-    isSurvey: false,
-  })
-  expect(catchUp(off, readSettings({ update_check: false, deep_review_after_commit: false }))).toEqual({
-    isUpdateCheck: false,
-    isPlacement: true,
-    isSurvey: false,
-  })
-  expect(catchUp(off, readSettings({ update_check: false, progress_report: false, deep_review_after_commit: false, deep_review_every: '5 minutes' })).isSurvey).toBe(true)
+  const off = readSettings({ update_check: false, deep_review_after_commit: false })
+  expect(catchUp(off, readSettings({ deep_review_after_commit: false }))).toEqual({ isUpdateCheck: true, isSurvey: false })
+  expect(catchUp(off, readSettings({ update_check: false, deep_review_after_commit: false, deep_review_every: '5 minutes' })).isSurvey).toBe(true)
   // Already on, or switched off: nothing to catch up on.
-  expect(catchUp(readSettings({}), readSettings({}))).toEqual({ isUpdateCheck: false, isPlacement: false, isSurvey: false })
-  expect(catchUp(readSettings({}), off)).toEqual({ isUpdateCheck: false, isPlacement: false, isSurvey: false })
+  expect(catchUp(readSettings({}), readSettings({}))).toEqual({ isUpdateCheck: false, isSurvey: false })
+  expect(catchUp(readSettings({}), off)).toEqual({ isUpdateCheck: false, isSurvey: false })
 })
 
 test('changedText names each change and from when it counts', async () => {

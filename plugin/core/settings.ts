@@ -22,8 +22,6 @@ export type Settings = {
   persona: Persona
   /** Whether the pane shows the voice's animated character, and the reviewers write its lines. */
   isAnimated: boolean
-  /** Whether the tutor keeps a record of the person's level in each language, from their own commits. */
-  isProgressOn: boolean
   /** Whether the tutor asks the upstream repository for a newer release, at most every six hours. */
   isUpdateCheckOn: boolean
   /** The command that opens a place in their editor, with {file}, {line} and {column} in it. '' for none: places open in the Explain tab. */
@@ -85,7 +83,6 @@ export function readSettings(options: Options): Settings {
       engineering: personaName(options.engineering),
     },
     isAnimated: options.animated_persona !== false,
-    isProgressOn: options.progress_report !== false,
     isUpdateCheckOn: options.update_check !== false,
     editorCommand: typeof options.editor_command === 'string' ? options.editor_command.trim() : '',
     playByPlay: {
@@ -180,7 +177,6 @@ export const SETTING_EFFECTS = {
   explain: 'now',
   explain_model: 'next lookup',
   explain_thinking: 'next lookup',
-  progress_report: 'now',
   update_check: 'now',
   editor_command: 'now',
 } as const satisfies Record<string, SettingEffect>
@@ -190,7 +186,7 @@ export type SettingEffect = 'now' | 'next look' | 'next review' | 'next lookup'
 export type SettingField = keyof typeof SETTING_EFFECTS
 
 /** Fields that plugin.json no longer declares. A value left in someone's settings.json under one of these names is nothing to report. */
-export const RETIRED_SETTINGS: readonly string[] = ['layout', 'burn_tokens']
+export const RETIRED_SETTINGS: readonly string[] = ['layout', 'burn_tokens', 'progress_report']
 
 /** The fields among `options` that `SETTING_EFFECTS` does not cover, retired ones aside. Claude Code fills in every declared field, defaults included. */
 export function unclassified(options: Options): string[] {
@@ -206,16 +202,15 @@ export function changedFields(before: Options, after: Options): string[] {
 
 /**
  * What a reload with changed settings has to start by hand. Some work runs
- * only when the tutor is switched on (the release check, the first placement
- * of a level, the look around a new project), so a setting that switches it
- * on would otherwise wait for the next `/backseat`.
+ * only when the tutor is switched on (the release check, the look around a
+ * new project), so a setting that switches it on would otherwise wait for
+ * the next `/backseat`.
  */
-export function catchUp(before: Settings, after: Settings): { isUpdateCheck: boolean; isPlacement: boolean; isSurvey: boolean } {
+export function catchUp(before: Settings, after: Settings): { isUpdateCheck: boolean; isSurvey: boolean } {
   const reviews = (settings: Settings): boolean => settings.deepReview.isAfterCommit || settings.deepReview.everyMs > 0
 
   return {
     isUpdateCheck: after.isUpdateCheckOn && !before.isUpdateCheckOn,
-    isPlacement: after.isProgressOn && !before.isProgressOn,
     isSurvey: reviews(after) && !reviews(before),
   }
 }

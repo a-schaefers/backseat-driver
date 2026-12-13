@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { dataHome, fileEntryPath, isRemovable, MARKER, MARKER_TEXT, profilePath, progressPath, projectDir, projectId, safeName } from '../core/datahome'
+import { dataHome, fileEntryPath, isRemovable, legacyLanguagePaths, MARKER, MARKER_TEXT, profilePath, projectDir, projectId, safeName } from '../core/datahome'
 import {
   confirmQuestion,
   FORGET,
@@ -51,7 +51,7 @@ test('a project is its root folder: readable, and distinct from another of the s
     new RegExp(`^/d/projects/${here}/files/[0-9a-f]{8}-stats\\.py\\.json$`),
   )
   expect(profilePath('/d', 'python')).toBe('/d/profiles/python.json')
-  expect(progressPath('/d', '../x')).toBe('/d/progress/_x.json')
+  expect(legacyLanguagePaths('/d', '../x')).toEqual(['/d/progress/_x.json', '/d/lessons/_x'])
 })
 
 test('isRemovable: only the tutor\'s own subfolders, and no climbing out', async () => {
@@ -112,7 +112,7 @@ test('forget: what a word names, and what each scope deletes', async () => {
 
   expect(scopePaths('/d', '/work', { kind: 'project' })).toEqual([projectDir('/d', '/work')])
   expect(scopePaths('/d', '', { kind: 'project' })).toEqual([])
-  // With each file, the copies the store keeps beside it.
+  // With each file, the copies the store keeps beside it, and what versions before 2026-12-13 kept about the language.
   expect(scopePaths('/d', '/work', { kind: 'language', language: 'python' })).toEqual([
     '/d/profiles/python.json',
     '/d/profiles/python.json.bak',
@@ -142,7 +142,7 @@ test('forget: what a word names, and what each scope deletes', async () => {
   expect(isPhrase(' Forget Everything ')).toBe(true)
   expect(isPhrase('yes')).toBe(false)
   expect(confirmQuestion({ kind: 'language', language: 'python' }, 'stats')).toBe(
-    'Forget your Python profile and progress? This cannot be undone.',
+    'Forget your Python profile? This cannot be undone.',
   )
 })
 
@@ -197,6 +197,7 @@ sessionTest('/backseat forget python deletes that language only after an explici
     data: {
       'profiles/python.json': withAnswers(emptyProfile(), { level: 'None yet' }),
       'profiles/rust.json': withAnswers(emptyProfile(), { level: 'None yet' }),
+      // Left by a version before 2026-12-13, which kept a level: forgetting the language takes it too.
       'progress/python.json': { level: 'junior' },
     },
   })
@@ -209,7 +210,7 @@ sessionTest('/backseat forget python deletes that language only after an explici
   const answered = await $.command.run(typed('backseat', 'forget python'))
   expect(answered.text).toBe('Nothing is forgotten until you confirm it. Esc keeps everything.')
   await session.clock.settle()
-  expect(session.asked[session.asked.length - 1]).toBe('Forget your Python profile and progress? This cannot be undone.')
+  expect(session.asked[session.asked.length - 1]).toBe('Forget your Python profile? This cannot be undone.')
   expect(session.removed).toEqual([])
   expect(session.logs).toContain('Nothing was forgotten.')
 
@@ -225,7 +226,7 @@ sessionTest('/backseat forget python deletes that language only after an explici
   expect(session.removed).toEqual([`${DATA_HOME}/profiles/python.json`, `${DATA_HOME}/progress/python.json`])
   expect(session.data('profiles/python.json')).toBeUndefined()
   expect(session.data('profiles/rust.json')).toBeDefined()
-  expect(session.logs).toContain('Forgot your Python profile and progress.')
+  expect(session.logs).toContain('Forgot your Python profile.')
 })
 
 sessionTest('/backseat forget asks what, and forgetting everything takes the words typed out', async ($, on) => {
@@ -251,7 +252,7 @@ sessionTest('/backseat forget asks what, and forgetting everything takes the wor
   await session.clock.settle()
   expect(session.removed).toEqual([`${DATA_HOME}/profiles`, `${DATA_HOME}/projects`])
   expect([...session.disk.keys()]).toEqual([MARKER_PATH])
-  expect(session.logs).toContain("Forgot every profile, every progress record and every project's journal and cache.")
+  expect(session.logs).toContain("Forgot every profile and every project's journal and cache.")
 })
 
 sessionTest('/backseat forget project clears this project and leaves the languages alone', async ($, on) => {

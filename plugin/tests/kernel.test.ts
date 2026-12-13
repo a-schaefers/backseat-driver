@@ -6,7 +6,7 @@ import type { Lease } from '../core/lease'
 import type { Health, HealthEvent, Pressure, Trouble } from '../core/health'
 import { isLookDue, playOf, wakeAt } from '../core/play'
 import type { Play, PlayFacts, Why } from '../core/play'
-import { current, isSpent, MAX_ATTEMPTS, MAX_WAIT_MS, MAX_WAITING, nextToAssess, nextToReview, reviewed, settledIn, withAttempt, withCommit, withoutCommit } from '../core/reviewqueue'
+import { current, isSpent, MAX_ATTEMPTS, MAX_WAIT_MS, MAX_WAITING, nextToReview, reviewed, settledIn, withAttempt, withCommit, withoutCommit } from '../core/reviewqueue'
 import type { ReviewQueue } from '../core/reviewqueue'
 import { createScheduler } from '../core/scheduler'
 import { afterRead, afterWrite, arming, changeStep, delayMs, dueNow, keepsBackup } from '../core/core'
@@ -656,7 +656,7 @@ test('whatever commits come and whatever happens to them, the queue keeps its ru
         queue = withoutCommit(queue, hash)
       } else if (kind === 'reviewed') {
         queue = reviewed(queue, hash)
-        // Moving on to the look at progress starts its count again.
+        // Done with: its count starts again, and it needs nothing more.
         const after = queue.commits.find(commit => commit.hash === hash)
         if (known !== undefined && (after?.isReviewed !== true || after.attempts !== 0)) throw new Error(`reviewed did not move it on. ${where}`)
       } else if (kind === 'attempt') {
@@ -672,13 +672,13 @@ test('whatever commits come and whatever happens to them, the queue keeps its ru
       for (const commit of queue.commits) {
         if (isSpent(queue, commit.hash) !== commit.attempts >= MAX_ATTEMPTS) throw new Error(`isSpent disagrees with the count. ${where}`)
       }
-      // The next review is of the oldest commit still without one, and only one that wants it. The look at progress never comes before its review.
-      const wanted = { wantsReview: true, wantsAssessment: true }
+      // The next review is of the oldest commit still without one, and only one that wants it.
+      const wanted = { wantsReview: true }
       if (nextToReview(queue, wanted)?.hash !== queue.commits.find(commit => !commit.isReviewed)?.hash) throw new Error(`not the oldest. ${where}`)
-      if (nextToAssess(queue, wanted)?.isReviewed === false) throw new Error(`assessed before its review. ${where}`)
-      if (nextToReview(queue, { wantsReview: false, wantsAssessment: true }) !== null) throw new Error(`reviewed though not wanted. ${where}`)
-      // Kept progress never lets a commit go before its look.
-      if (settledIn(queue, wanted).length > 0) throw new Error(`settled while progress is kept. ${where}`)
+      if (nextToReview(queue, { wantsReview: false }) !== null) throw new Error(`reviewed though not wanted. ${where}`)
+      // What is settled is exactly what has been reviewed: a commit never goes before its review.
+      const settled = settledIn(queue, wanted)
+      if (settled.join() !== queue.commits.filter(commit => commit.isReviewed).map(commit => commit.hash).join()) throw new Error(`settled is not what was reviewed. ${where}`)
     }
   }
 })

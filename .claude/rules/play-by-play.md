@@ -38,7 +38,7 @@ paths:
 ## Play-by-play and watcher
 
 - Events and deadlines, never a tick (owner, 2026-10-04):
-  - `scheduler.ts`: named deadlines, one `$.clock.after` for the earliest; setting a name again moves it; due work is started, not awaited. Names: `scan`, `focus`, `look`, `health`, `review`, `assess`, `review-timer`, `review-watchdog`, `review-verdict`, `explain`, `journal`, `lease`.
+  - `scheduler.ts`: named deadlines, one `$.clock.after` for the earliest; setting a name again moves it; due work is started, not awaited. Names: `scan`, `focus`, `look`, `health`, `review`, `review-timer`, `review-watchdog`, `review-verdict`, `explain`, `journal`, `lease`.
   - Engines with ports keep no time: a `wakeAt(at | null)` port (`explainer.ts`, `recorder.ts`), and the shell sets or cancels that deadline.
   - `look` is set by `planLook` whenever a fact it rests on changes (save, look's end, failure, plan limit); it fires when the quiet time ends.
   - `playOf` (`play.ts`, `Kernel.Play`) works the state out from the facts each time: `starting`, `no-git`, `paused`, `watching`, `on-request`, `settling(dueAt)`, `looking`, `waiting(until, why)`. `wakeAt`: when to come back; `isLookDue`: may a look start.
@@ -88,7 +88,7 @@ paths:
 
 - `profiles/<language>.json`, `profiles/general.json`: first-run answers, hushes, lesson memory (`flagged` when raised, `explained` on explain; 3+ flags = recurring). `looks` counts looks that saw the language (each look writes its languages' profiles); each topic keeps `lastLook`, from which `Kernel.Growth` tells a habit improved. A profile without `looks` takes its topics as raised at the latest look. `saveSubject` re-registers the reviewer only when `aboutPerson()` changed.
 - In play: main languages (`git ls-files` + extension table; ≥15% of source files, the largest always) plus any language a file is changed in.
-- `aboutPerson()` (profiles + progress) goes to the conversation's system prompt, both reviewers and Explain.
+- `aboutPerson()` (the profiles: `personText`) goes to the conversation's system prompt, both reviewers and Explain.
 - Questions via `$.ui.ask` at the end of switch-on, after pane and watcher, so dismissing loses nothing. Each subject asked is `isAsked`, answered or not, never asked again unprompted. Re-ask: `q` on Growth or `/backseat questions`; new answers replace old. All single choice (a multi-select costs toggle, Submit, Enter and a review screen).
 - Tools: `record` (`level|goals|focus|knows` for a language, user's words; no `isAsked`); `hush` (on a stated preference) or `m`, using the open note's number, topic and language when there is one (the model once invented a slug and claimed success), answering how many notes left the pane, which the contract says to report only; `unhush`; `profile` (read a language not in play).
 - A hush works twice: reviewers get "Do not bring up", and a note with a matching slug is dropped regardless.

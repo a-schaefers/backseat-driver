@@ -221,7 +221,7 @@ sessionTest('the hush tool stops a topic at once, for good, and removes its note
   await $.session.start(SESSION)
   await $.command.run(typed('backseat'))
   await session.clock.settle()
-  expect(session.tools.map(tool => tool.name)).toEqual(['hush', 'unhush', 'record', 'lookup', 'progress', 'lesson', 'profile', 'issue', 'working', 'activity'])
+  expect(session.tools.map(tool => tool.name)).toEqual(['hush', 'unhush', 'record', 'lookup', 'profile', 'issue', 'working', 'activity'])
 
   session.write('stats.py', `${MEAN}\ndef total(xs):\n    return sum(xs)\n`)
   await session.clock.advance(14_000)
@@ -309,7 +309,7 @@ sessionTest('what the play-by-play raises and what gets explained goes into the 
   await ui.press({ key: 'explain' })
   expect(parseProfile(session.data('profiles/python.json')).topics).toEqual({ 'empty-input': { flagged: 1, explained: 1, lastLook: 1 } })
   await ui.press({ key: 'tab-profile' })
-  expect(await ui.find({ type: 'Text', text: '- empty input: you asked for it to be explained once' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Explained so far: empty-input' })).toBeDefined()
   await ui.unmount()
 })
 

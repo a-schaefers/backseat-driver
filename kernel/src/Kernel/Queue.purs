@@ -1,7 +1,7 @@
--- | The commits that are waiting for their deep review, or for the look at
--- | the person's progress that follows it.
+-- | The commits that are waiting for their deep review.
 -- |
--- | A commit goes in the moment it is seen and comes out when both are done.
+-- | A commit goes in the moment it is seen and comes out once its review is
+-- | done or given up on.
 -- | It is kept in the project's folder, so that a commit made while Claude
 -- | was not answering, while the plan was at its limit, or just before the
 -- | session was closed is still reviewed: when things are back, or the next
@@ -12,9 +12,8 @@
 -- |   * A queue holds at most `maxWaiting` commits, oldest first, and never
 -- |     the same commit twice. `Queue` is opaque: only these functions make
 -- |     one, so no caller can build one that breaks this.
--- |   * A commit is at one stage at a time, its review or the look at
--- |     progress after it, and its tries count for that stage alone. Moving
--- |     on starts the count again.
+-- |   * A commit is at one stage at a time: waiting for its review, or done
+-- |     with it and on its way out. Its tries count for the review alone.
 module Kernel.Queue
   ( Stage(..)
   , Waiting
@@ -30,7 +29,6 @@ module Kernel.Queue
   , isSpent
   , retryMs
   , nextToReview
-  , nextToAssess
   , settledIn
   , heldText
   , failedText
@@ -52,7 +50,6 @@ module Kernel.Queue
   , withAttemptWire
   , isSpentWire
   , nextToReviewWire
-  , nextToAssessWire
   , settledInWire
   , heldTextWire
   , failedTextWire
@@ -67,9 +64,9 @@ import Data.Number (pow)
 import Kernel.Health (Health(..), HealthWire, healthFromWire)
 import Kernel.Pace (Pressure, PressureWire, pressureFromWire)
 
--- | What a waiting commit still needs: its deep review, or, with that done
--- | or given up on, the look at the person's progress.
-data Stage = ToReview | ToAssess
+-- | Where a waiting commit is: its deep review still to come, or done or
+-- | given up on, so that it needs nothing more.
+data Stage = ToReview | Reviewed
 
 derive instance eqStage :: Eq Stage
 
@@ -140,10 +137,9 @@ withoutCommit hash (Queue commits) = Queue (filter (\commit -> commit.hash /= ha
 changed :: String -> (Waiting -> Waiting) -> Queue -> Queue
 changed hash change (Queue commits) = Queue (map (\commit -> if commit.hash == hash then change commit else commit) commits)
 
--- | The commit's review is done, or given up on: what is left is the look at
--- | the person's progress, with no tries spent on it yet.
+-- | The commit's review is done, or given up on: it needs nothing more.
 reviewed :: String -> Queue -> Queue
-reviewed hash = changed hash (_ { stage = ToAssess, attempts = 0 })
+reviewed hash = changed hash (_ { stage = Reviewed, attempts = 0 })
 
 -- | One more try at the commit's present stage got no answer.
 withAttempt :: String -> Queue -> Queue
@@ -161,13 +157,11 @@ retryMs attempts = retryBaseMs * pow 2.0 (toNumber (max 0 (attempts - 1)))
 type Wanted =
   -- | Whether commits are reviewed as they are made.
   { wantsReview :: Boolean
-  -- | Whether the person's progress is kept.
-  , wantsAssessment :: Boolean
   }
 
 -- | Whether the commit is past its review: done, given up on, or not wanted.
 isPastReview :: Wanted -> Waiting -> Boolean
-isPastReview wanted commit = commit.stage == ToAssess || not wanted.wantsReview
+isPastReview wanted commit = commit.stage == Reviewed || not wanted.wantsReview
 
 -- | The oldest commit that still needs its review.
 nextToReview :: Wanted -> Queue -> Maybe Waiting
@@ -175,18 +169,9 @@ nextToReview wanted (Queue commits)
   | wanted.wantsReview = find (\commit -> commit.stage == ToReview) commits
   | otherwise = Nothing
 
--- | The oldest commit whose review is done with and which still needs the
--- | look at the person's progress.
-nextToAssess :: Wanted -> Queue -> Maybe Waiting
-nextToAssess wanted (Queue commits)
-  | wanted.wantsAssessment = find (isPastReview wanted) commits
-  | otherwise = Nothing
-
 -- | The commits that need nothing more under these settings, to be taken out.
 settledIn :: Wanted -> Queue -> Array String
-settledIn wanted (Queue commits)
-  | wanted.wantsAssessment = []
-  | otherwise = map _.hash (filter (isPastReview wanted) commits)
+settledIn wanted (Queue commits) = map _.hash (filter (isPastReview wanted) commits)
 
 -- | What the Deep review tab says about a commit whose review is held back by the plan's limit.
 planHeld :: String
@@ -228,10 +213,10 @@ type WantedWire = Wanted
 type NextWire = { has :: Boolean, commit :: WaitingWire }
 
 waitingFromWire :: WaitingWire -> Waiting
-waitingFromWire w = { hash: w.hash, title: w.title, at: w.at, stage: if w.isReviewed then ToAssess else ToReview, attempts: w.attempts }
+waitingFromWire w = { hash: w.hash, title: w.title, at: w.at, stage: if w.isReviewed then Reviewed else ToReview, attempts: w.attempts }
 
 waitingToWire :: Waiting -> WaitingWire
-waitingToWire w = { hash: w.hash, title: w.title, at: w.at, isReviewed: w.stage == ToAssess, attempts: w.attempts }
+waitingToWire w = { hash: w.hash, title: w.title, at: w.at, isReviewed: w.stage == Reviewed, attempts: w.attempts }
 
 fromWire :: Array WaitingWire -> Queue
 fromWire = fromCommits <<< map waitingFromWire
@@ -267,9 +252,6 @@ isSpentWire commits hash = isSpent hash (fromWire commits)
 
 nextToReviewWire :: Array WaitingWire -> WantedWire -> NextWire
 nextToReviewWire commits wanted = nextToWire (nextToReview wanted (fromWire commits))
-
-nextToAssessWire :: Array WaitingWire -> WantedWire -> NextWire
-nextToAssessWire commits wanted = nextToWire (nextToAssess wanted (fromWire commits))
 
 settledInWire :: Array WaitingWire -> WantedWire -> Array String
 settledInWire commits wanted = settledIn wanted (fromWire commits)

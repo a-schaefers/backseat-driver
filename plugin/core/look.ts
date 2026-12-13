@@ -260,9 +260,9 @@ export const TOPICS_SHOWN = 24
 /**
  * The topic slugs raised before in the languages of these files, and in
  * general, most raised first. The play-by-play is told them so that the same
- * kind of point gets the same slug: the habits half of the growth score counts
- * a topic raised three times, which nine one-off slugs never add up to (the
- * owner's first evening, 2026-10-05).
+ * kind of point gets the same slug: the Profile tab's "keeps coming back"
+ * counts a topic raised three times, which nine one-off slugs never add up to
+ * (the owner's first evening, 2026-10-05).
  */
 export function topicsRaised(profiles: Profiles, files: readonly string[]): string[] {
   const languages = new Set([GENERAL, ...files.map(file => languageOf(file)).filter((language): language is string => language !== null)])

@@ -42,6 +42,7 @@ Dated history of Backseat Driver: decisions, live sessions, ui-truth passes, par
   - The commercial terms say nothing about earlier versions or the prior license.
 - 2026-10-10: pull requests only. The owner found merecatholicity.com's pipeline superior and asked for it here: "no more pushing main but PR required and no auto merge unless it's me and you everyone else including other clauses I have to manually approve it". Taken: the ruleset on main (no bypass), the ship script, SHA-pinned actions with Dependabot, fork runs approved every time, secret scanning, settings kept in the repository. Added for the second half: one required approval, given by `owner-merge.yml` to the owner's own pull requests only. Left out: the pipeline report, Terraform, deploy gates. Until then every session pushed to `main` directly.
 - 2026-10-09: CLAUDE.md (310k characters, twice Claude Code's 150k limit, with a warning at every start since 2026-10-06) was split. Current truth stayed in CLAUDE.md and path-scoped `.claude/rules/*.md`; history moved to this file.
+- 2026-12-13: Growth, Progress and Lessons removed (owner: "then just remove growth and lessons. I just want this tool to be a thing that watches your back while you're coding"). Gone: the level and score per language, the look at progress after each own commit (one deep-review-model request each, `progress_report`, retired), the `progress` and `lesson` tools, the learning paths, `Kernel.Growth`, the review queue's `ToAssess` stage. Tab 4 is Profile again (answers, muted topics, explained and recurring topics; it had been Profile, then Progress, then Growth), Settings moved from 6 to 5. Files left in the data folder (`progress/`, `lessons/`, a project's `watched.json`) are never read; forgetting erases them. Same day: the README's action-movie poster dropped (the file stays), and its footprint paragraph lost the commercial-key check, removed with the paid license on 2026-12-07.
 
 ## Status records
 
@@ -194,6 +195,7 @@ Dated history of Backseat Driver: decisions, live sessions, ui-truth passes, par
 
 ## Progress
 
+- 2026-12-13: removed with Growth, Progress and Lessons (owner: "I just want this tool to be a thing that watches your back while you're coding"). What is above is how it was.
 - Until 2026-10-05 the placement bar was 5 observations from 2 commits, no lines. Raised after the owner (years of devops) was placed "beginner" in shell from two toy commits of eight lines.
 - 2026-10-05: the owner set `user.email` between `/backseat` and their first commit, which was skipped as nobody's. Fixed: `readIdentity` before every assessment.
 - 2026-10-05: watched files lived in the module only; a reload or restart between saves and commit made the commit weigh half (owner's first evening: both commits at 0.5). Fixed: `watched.json`.
@@ -211,6 +213,7 @@ Dated history of Backseat Driver: decisions, live sessions, ui-truth passes, par
 
 ## Growth
 
+- 2026-12-13: removed with Growth, Progress and Lessons (owner: "I just want this tool to be a thing that watches your back while you're coding"). What is above is how it was.
 - 2026-10-05, owner: "all of this gets calculated into a score … to determine if they are beginner, junior or senior". Growth tab replaced Progress.
 - 2026-10-05, owner: "a pretty progress bar like a health bar indicator red orange yellow green". First a 20-cell bar after the level word; the same evening replaced by the ladder (owner: "beginner | junior | senior | Gandalf, why not make some humor").
 - 2026-10-06: "0 more observations from 0 more commits" did not add up; the `place` item now shows only while observations or commits are short, `lines` while lines are.
@@ -219,6 +222,7 @@ Dated history of Backseat Driver: decisions, live sessions, ui-truth passes, par
 
 ## Lessons
 
+- 2026-12-13: removed with Growth, Progress and Lessons (owner: "I just want this tool to be a thing that watches your back while you're coding"). What is above is how it was.
 - 2026-10-05, owner: "a drop in directory … each markdown file is basically a study path". Two shipped as examples: `python-errors.md`, `commits-that-explain.md`. Tab named Lessons (owner asked for "learning or similar").
 - 2026-10-06: lesson records were not shared between sessions until `refreshShared` reloaded them (see sessions).
 
@@ -358,3 +362,4 @@ Dated history of Backseat Driver: decisions, live sessions, ui-truth passes, par
 - 2026-12-07: relicensed MIT (owner: "just MIT relicense it", done selling it). Free for everyone, commercial use included; `COMMERCIAL-LICENSE.md` removed, the store on adamschaefers.com switched off (its addresses redirect to the contact page), the license server left running. The in-app license question, key and check stay in the code for now.
 - 2026-12-07: the paid-license code removed (owner: "purge the paid aspect of the app"): the license question, `/backseat license`, the key and its check, the pane's license line, `Kernel.License` (kernel.js rebuilt), `release.sh`'s `PUBLIC_KEYS` check, `license.test.ts`. The debug log still leaves out old keys.
 - 2026-12-07: `owner-merge.yml` failed to start (startup_failure since 2026-12-05): GitHub blocks `pull_request_target` on public repositories by default since 2026-12-02. A repository Actions policy now allows it for that workflow alone (`cicd.md`).
+- 2026-12-13: nightly red since 2026-12-10 on 2.1.346: `ModelCompleteRequest.prompt` also takes `ApiMessage[]`, so the kit's `promptText` (`block.text`) no longer typechecked. It now reads a block's text or a message's text blocks, and compiles on the pinned 2.1.293 and on 2.1.346. The suite passed on 2.1.346 locally (613 tests).
